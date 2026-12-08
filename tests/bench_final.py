@@ -68,6 +68,10 @@ def run_counted(mode, vec, total_sp, seed=7):
               p_mass_extinction=[0, 0.00924])
     if mode == "numba":
         kw["use_numba"] = True
+    else:
+        # the numba path is the DEFAULT in this fork, so the numpy reference
+        # must be requested explicitly
+        kw["use_numba"] = False
     b = bd_simulator(**kw)
 
     calls = {"n": 0, "t": 0.0, "sp": 0}

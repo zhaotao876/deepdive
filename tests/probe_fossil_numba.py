@@ -70,11 +70,16 @@ def probe_A():
     from deepdive.bd_simulator import bd_simulator
 
     for n_sp, n_a, n_b in ((5000, 10, 20), (20000, 10, 20)):
-        fs = fossil_simulator(n_areas=n_a, n_bins=n_b, seed=7)
+        # use_numba=False: this probe measures where the PURE-NUMPY
+        # implementation spends its time (the numba path is the DEFAULT in
+        # this fork, and it would bypass the sub-steps being instrumented).
+        fs = fossil_simulator(n_areas=n_a, n_bins=n_b, seed=7,
+                              use_numba=False)
         # produce a realistic sp_x from the actual birth-death simulator
         bd = bd_simulator(total_species=[n_sp // 2, n_sp], root_r=[30., 100],
                           seed=7, p_mass_speciation=[0, 0.01],
-                          p_mass_extinction=[0, 0.00924], vectorize=True)
+                          p_mass_extinction=[0, 0.00924], vectorize=True,
+                          use_numba=False)
         sp_x = bd.run_simulation()
 
         # instrument the sub-steps

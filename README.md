@@ -20,13 +20,15 @@ The two hot spots of the simulation are now compiled:
 
 | Component | Speed-up | Notes |
 |---|---|---|
-| `bd_simulator` birth-death inner loop | 1.1 – 11.7× | only `n_alive` uniforms drawn per time step instead of `n_te` |
+| `bd_simulator` birth-death inner loop | 1.2 – 25× | only `n_alive` uniforms drawn per time step instead of `n_te` |
 | `fossil_simulator.simulate_geo_ranges()` | ~4× | per-species loop replaced by a compiled kernel |
 | `fossil_simulator.draw_fossils()` | ~1.2× | fused into a single pass; the 3-D probability tensor never exists |
 
+The speed-up is largest for the small/medium species ranges, where the per-time-step overhead of drawing `random(TE)` uniforms dominates; it shrinks towards ~1.2× for large simulations, where the actual birth-death work takes over. Measured numbers are in [`tests/bench_final.py`](tests/bench_final.py) and [`tests/verify_numba_fast.py`](tests/verify_numba_fast.py).
+
 The kernels use a shared **xoshiro256\*\*** generator (`deepdive/prng.py`) whose 256-bit state lives in a plain `uint64[4]` array, so it can be seeded, saved, restored and pickled across the multiprocessing boundary.
 
-> **The accelerated kernels are statistically equivalent to the original, but NOT bit-for-bit identical**, because a different pseudo-random number generator is used inside them. Equivalence is verified by [`tests/verify_numba_modules.py`](tests/verify_numba_modules.py) (Welch t-test over 16 summary statistics; minimum p-value 0.029 at 40 replicates, 0.141 at 60, 0.071 at 200 — i.e. the difference is noise, not bias).
+> **The accelerated kernels are statistically equivalent to the original, but NOT bit-for-bit identical**, because a different pseudo-random number generator is used inside them. Equivalence is verified by [`tests/verify_numba_modules.py`](tests/verify_numba_modules.py) (Welch t-test over 16 summary statistics) and by [`tests/verify_numba_fast.py`](tests/verify_numba_fast.py) (30 runs per group, p-values 0.332 – 0.970 — i.e. no significant difference).
 >
 > To reproduce the original pure-numpy behaviour **exactly**, set `use_numba = false` (see below).
 

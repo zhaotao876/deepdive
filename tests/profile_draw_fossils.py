@@ -73,7 +73,11 @@ def profile(n_species, n_areas, n_bins, chunk=None):
     print("n_species=%d  n_areas=%d  n_bins=%d" % (n_species, n_areas, n_bins))
     print("=" * 88)
 
-    fs = fossil_simulator(n_areas=n_areas, n_bins=n_bins, seed=7)
+    # use_numba=False: this profile measures the PURE-NUMPY draw_fossils()
+    # (the numba path is the DEFAULT in this fork and would bypass the code
+    # being profiled).
+    fs = fossil_simulator(n_areas=n_areas, n_bins=n_bins, seed=7,
+                          use_numba=False)
     rs = fs._rs
 
     geo_table = rs.random((n_species, n_areas))

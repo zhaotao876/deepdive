@@ -64,8 +64,12 @@ def bench(label, vec, total_sp, seed=7, repeat=1):
               vectorize=vec, p_mass_speciation=[0, 0.01],
               p_mass_extinction=[0, 0.00924])
 
-    b_new = bd_simulator(**kw)
-    b_old = bd_simulator(**kw)
+    # use_numba=False: this benchmark compares the numpy `simulate()` against
+    # the original implementation, and the numba path is the DEFAULT in this
+    # fork (run_simulation() would dispatch to the kernel and ignore the
+    # patched `simulate`).
+    b_new = bd_simulator(use_numba=False, **kw)
+    b_old = bd_simulator(use_numba=False, **kw)
 
     t = time.perf_counter()
     for _ in range(repeat):
@@ -114,7 +118,7 @@ def main():
     kw = dict(total_species=[5000, 20000], root_r=[30., 100], seed=7,
               vectorize=False, p_mass_speciation=[0, 0.01],
               p_mass_extinction=[0, 0.00924])
-    b = bd_simulator(**kw)
+    b = bd_simulator(use_numba=False, **kw)
     pr = cProfile.Profile()
     pr.enable()
     b.run_simulation()

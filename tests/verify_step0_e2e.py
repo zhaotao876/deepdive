@@ -72,16 +72,22 @@ def run_pipeline(seed, n_species_range, n_areas, n_bins, vectorize, use_orig):
         FE.get_range_through_lineages = orig_get_range_through_lineages
 
     try:
+        # use_numba=False is explicit: the numba path is the DEFAULT in this
+        # fork, and this test compares the numpy code against the ORIGINAL
+        # implementation by patching `simulate` -- with numba enabled
+        # run_simulation() would dispatch to the kernel and the patch would
+        # have no effect.
         bd = bd_simulator(
             total_species=n_species_range, root_r=[30., 100], seed=seed,
             p_mass_speciation=[0, 0.01], p_mass_extinction=[0, 0.00924],
-            vectorize=vectorize,
+            vectorize=vectorize, use_numba=False,
         )
         t0 = time.perf_counter()
         sp_x = bd.run_simulation()
         t_bd = time.perf_counter() - t0
 
-        fs = fossil_simulator(n_areas=n_areas, n_bins=n_bins, seed=seed)
+        fs = fossil_simulator(n_areas=n_areas, n_bins=n_bins, seed=seed,
+                              use_numba=False)
         t0 = time.perf_counter()
         sim = fs.run_simulation(sp_x, min_age=0, max_age=100)
         t_fs = time.perf_counter() - t0

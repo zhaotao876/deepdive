@@ -94,8 +94,9 @@ def collect(vec, total_sp, n_rep, mode, seed0=90000, extra=None):
                   p_mass_speciation=[0, 0.01],
                   p_mass_extinction=[0, 0.00924])
         kw.update(extra)
-        if mode == "numba":
-            kw["use_numba"] = True
+        # the numba path is the DEFAULT in this fork, so both groups must be
+        # requested explicitly
+        kw["use_numba"] = (mode == "numba")
         b = bd_simulator(**kw)
         r = np.asarray(b.run_simulation(), dtype=float)
         fa = r[:, 0]

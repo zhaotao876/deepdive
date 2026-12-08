@@ -276,8 +276,13 @@ def check_bd(failures):
                       p_mass_extinction=[0, 0.00924])
             kw.update(extra)
 
-            b_new = bd_simulator(**kw)
-            b_old = bd_simulator(**kw)
+            # use_numba=False is explicit: the numba path is the DEFAULT in
+            # this fork, and this test compares the numpy `simulate()`
+            # against the original implementation, so the numba path must be
+            # out of the way (otherwise patching `simulate` would have no
+            # effect, because run_simulation() dispatches to the kernel).
+            b_new = bd_simulator(use_numba=False, **kw)
+            b_old = bd_simulator(use_numba=False, **kw)
 
             r_new = b_new.run_simulation()
 
@@ -345,8 +350,8 @@ def check_timing():
     # --- bd simulation
     kw = dict(total_species=[20000, 40000], root_r=[30., 100], seed=7,
               p_mass_speciation=[0, 0.01], p_mass_extinction=[0, 0.00924])
-    b_new = bd_simulator(**kw)
-    b_old = bd_simulator(**kw)
+    b_new = bd_simulator(use_numba=False, **kw)
+    b_old = bd_simulator(use_numba=False, **kw)
 
     t = time.perf_counter()
     r_new = b_new.run_simulation()

@@ -222,6 +222,8 @@ def _bd_stats(mode, n_rep, seed0=90000):
         kw = dict(total_species=[1000, 5000], root_r=[30., 100],
                   seed=seed0 + k, vectorize=True,
                   p_mass_speciation=[0, 0.01], p_mass_extinction=[0, 0.00924])
+        # NOTE: `mode=None` means "the fork's default", which is now the
+        # numba path.  The callers below pass False/True explicitly.
         if mode is not None:
             kw["use_numba"] = mode
         b = bd_simulator(**kw)
