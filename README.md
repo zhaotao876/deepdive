@@ -1,75 +1,150 @@
-# DeepDive 
+# deepdive-fast
 
-You can install DeepDive either in your default Python environment, which will make the library available in any new Python instance, or within a virtual environment. The latter is particularly useful if you do not want DeepDive's dependencies to interfere with the libraries install in your default environment.
+> **Unofficial, performance-optimized fork of [DeepDive](https://github.com/DeepDive-project/deepdive) v1.0.28.**
+> Not affiliated with, endorsed by, or supported by the DeepDive project or its authors.
+> Distributed under the same [GNU LGPL v2.1](LICENSE) licence as the original (see also [NOTICE](NOTICE)).
 
-Before you start, make sure Python (v.3.10 - 3.12) is installed in your computer (you can find installers [here](https://www.python.org/downloads/)).
-Note that the required [Tensorflow library](https://www.tensorflow.org) does not yet support Python v.3.13.  
+If you use this code in a publication, please cite **both** this fork (see [`CITATION.cff`](CITATION.cff)) and the original paper:
 
+> Cooper RB, Flannery-Sutherland JT, Silvestro D. *DeepDive: estimating global biodiversity patterns through time using deep learning.* **Nature Communications 15**, 4199 (2024). [doi:10.1038/s41467-024-47410-4](https://doi.org/10.1038/s41467-024-47410-4)
 
-## Installing DeepDive in your default Python environment 
-You can then install DeepDive and all dependencies within your default Python environment running this command in a Terminal or Command prompt window:
+---
 
+## What this fork changes
+
+Relative to DeepDive v1.0.28:
+
+### 1. numba-accelerated simulation kernels (default)
+
+The two hot spots of the simulation are now compiled:
+
+| Component | Speed-up | Notes |
+|---|---|---|
+| `bd_simulator` birth-death inner loop | 1.1 – 11.7× | only `n_alive` uniforms drawn per time step instead of `n_te` |
+| `fossil_simulator.simulate_geo_ranges()` | ~4× | per-species loop replaced by a compiled kernel |
+| `fossil_simulator.draw_fossils()` | ~1.2× | fused into a single pass; the 3-D probability tensor never exists |
+
+The kernels use a shared **xoshiro256\*\*** generator (`deepdive/prng.py`) whose 256-bit state lives in a plain `uint64[4]` array, so it can be seeded, saved, restored and pickled across the multiprocessing boundary.
+
+> **The accelerated kernels are statistically equivalent to the original, but NOT bit-for-bit identical**, because a different pseudo-random number generator is used inside them. Equivalence is verified by [`tests/verify_numba_modules.py`](tests/verify_numba_modules.py) (Welch t-test over 16 summary statistics; minimum p-value 0.029 at 40 replicates, 0.141 at 60, 0.071 at 200 — i.e. the difference is noise, not bias).
+>
+> To reproduce the original pure-numpy behaviour **exactly**, set `use_numba = false` (see below).
+
+### 2. Reduced peak memory
+
+The fossil simulation and the feature extraction were rewritten to build the `(n_species × n_areas × n_time_bins)` arrays in chunks and to reduce them with an order-preserving accumulation, reducing the peak memory from **~6.15× to ~1.56×** of a full-size intermediate array. **These changes are bit-for-bit identical to the original** (verified by `tests/verify_step0.py`).
+
+### 3. Other fixes and optimisations
+
+* `feature_extraction.get_range_through_lineages()` — vectorised (13× faster).
+* `bd_simulator.simulate()` — alive-species index maintained incrementally instead of a full `np.flatnonzero` scan at every time step.
+* The occurrence-level long table (`genus` / `collection_no` / `stg`) is no longer built by default; it is only needed by an external SQS implementation and nothing inside this package consumes it (1.64× faster simulation, bit-for-bit identical numerical outputs).
+* `config_runner` — the `Region` column of the empirical input CSV is cast to `str` before `np.unique()`, fixing a pandas dtype-inference `TypeError`.
+* The scaling of `target_n_occs` no longer zeroes out the fossil records.
+
+---
+
+## ⚠️ Installation: package-name conflict
+
+This fork keeps the **import name** `deepdive` for backwards compatibility, so its PyPI distribution (`deepdive-fast`) installs into the same `site-packages/deepdive/` directory as the official `deepdive` package.
+
+**Install it in a clean virtual environment**, or uninstall the official package first:
+
+```bash
+python -m venv dd_env
+source dd_env/bin/activate        # Windows: .\dd_env\Scripts\activate
+pip uninstall deepdive            # if the official package is present
+pip install git+https://github.com/zhaotao876/deepdive-fast@main
 ```
-python -m pip install git+https://github.com/DeepDive-project/deepdive@v.1.0.28
+
+To get the accelerated kernels, also install `numba`:
+
+```bash
+pip install numba
 ```
 
-On Windows use `py` instead of `python`. Note that, if you have multiple versions of Python installed you might have to use e.g. `python3` or `python3.10` to select the desired version for the installation. 
+Sanity check that you are running **this** fork and not the official package:
 
-
-## Installing DeepDive in a virtual environment
-You can install DeepDive in a virtual environment to make sure all the compatible dependencies are included without affecting your system Python installation following the steps below.
-
-1) Create a virtual environment typing in a terminal console (on Windows open a *command prompt* window and use `py` instead of `python`): 
-
-```
-python -m venv desired_path_to_env/dd_env
-```  
-
-2) Activate the virtual environment using on MacOS/UNIX: 
-
-```
-source desired_path_to_env/dd_env/bin/activate
-```
-or on Windows:
-
-```
-.\desired_path_to_env\dd_env\Scripts\activate
-```  
-
-3) Install DeepDive in the virtual env (on Windows use `py` instead of `python`) 
-
-```
-python -m pip install git+https://github.com/DeepDive-project/deepdive@v.1.0.28
-```
-
-The DeepDive library can now be imported after starting a Python console using:
-
-```
+```python
 >>> import deepdive as dd
->>> dd.__version__ # check version number
+>>> dd.__version__
+'0.1.0'
+>>> dd.__fork_of__
+'DeepDive-project/deepdive@v1.0.28'
+>>> dd.__disclaimer__[:40]
+'Unofficial performance-optimized fork of De'
 ```
 
+If `deepdive/prng.py` is missing from the imported package, the official DeepDive has shadowed this fork — the package emits a `RuntimeWarning` at import time in that case.
+
+---
+
+## Enabling / disabling the accelerated kernels
+
+**In Python:**
+
+```python
+from deepdive.bd_simulator import bd_simulator
+from deepdive.fossil_simulator import fossil_simulator
+
+bd = bd_simulator(..., use_numba=True)      # the default
+fossil = fossil_simulator(..., use_numba=True)   # the default
+```
+
+**In a `.ini` configuration file** (the `[simulations]` section):
+
+```ini
+[simulations]
+use_numba = true      # the default; set to false for the pure-numpy path
+```
+
+If `numba` is not installed, the package falls back to the pure-numpy path and emits a `RuntimeWarning`.
+
+---
 
 ## Running a DeepDiveR configuration file
 
-Configuration files (.ini) generated in [DeepDiveR](https://github.com/DeepDive-project/DeepDiveR) can be executed in the terminal window (MacOS and Linux) or command prompt (Windows) using the [`run_dd_config.py`](https://github.com/DeepDive-project/deepdive/blob/main/run_dd_config.py) script:
+Configuration files (.ini) generated in [DeepDiveR](https://github.com/DeepDive-project/DeepDiveR) can be executed in the terminal window (MacOS and Linux) or command prompt (Windows) using the [`run_dd_config.py`](run_dd_config.py) script:
 
 ```
 python run_dd_config.py your_path/config_file.ini
 ```
 
-On Windows use `py` instead of `python`. Note that, if you have multiple versions of Python installed you might have to use e.g. `python3` or `python3.10` to select the desired version for the installation. 
+On Windows use `py` instead of `python`. Note that, if you have multiple versions of Python installed you might have to use e.g. `python3` or `python3.10` to select the desired version for the installation.
 
-The `run_dd_config.py` file referenced here reads variables from the config file and passes settings to wrapper functions that carry out the workflow in an automated pipeline. 
-The program will automatically run an **autotuning** function that adjusts the parameters of the simulations to reflect the nature of the empirical data. A new config file will be saved in the same directory with the name tag `_autotuned.ini`. 
-Details about the autotuning functions are provided in this [table](https://github.com/DeepDive-project/deepdive/blob/application_note/deepdive/deepdive_autotuning.md).
+The `run_dd_config.py` file referenced here reads variables from the config file and passes settings to wrapper functions that carry out the workflow in an automated pipeline.
+The program will automatically run an **autotuning** function that adjusts the parameters of the simulations to reflect the nature of the empirical data. A new config file will be saved in the same directory with the name tag `_autotuned.ini`.
+Details about the autotuning functions are provided in this [table](deepdive/deepdive_autotuning.md).
 The output files of the DeepDive analysis (simulations, feature plots, and predictions) will be saved to the directory designated in the configuration file unless specified otherwise using the `-wd` command.
 
-The working directory and number of CPUs can be directly adjusted in the command prompt. The number of simulations can be directly adjusted, for example to produce small batches of simulations and check the features are as expected: 
+The working directory and number of CPUs can be directly adjusted in the command prompt. The number of simulations can be directly adjusted, for example to produce small batches of simulations and check the features are as expected:
 
 ```
 python run_dd_config.py your_path/config_file.ini -wd your_path -cpu 10 plot_features -n_sims 100
 ```
 
+---
 
+## Running the test suite
 
+The verification scripts live in [`tests/`](tests/):
+
+| Script | What it checks |
+|---|---|
+| `tests/verify_numba_modules.py` | the PRNG quality, the statistical equivalence of the numba paths, the reproducibility of the accelerated path |
+| `tests/verify_step0.py`, `tests/verify_step0_e2e.py` | the memory refactor is **bit-for-bit identical** to the original |
+| `tests/verify_config_options.py` | the `use_numba` configuration option is parsed correctly |
+| `tests/verify_xoshiro.py` | the statistical quality of the xoshiro256\*\* generator |
+| `tests/verify_fast_stats.py` | a Welch t-test over 16 summary statistics, 40/60/200 replicates |
+| `tests/bench_final.py`, `tests/verify_numba_fast.py` | wall-clock benchmarks |
+
+```bash
+python tests/verify_numba_modules.py
+python tests/verify_step0.py
+```
+
+---
+
+## Licence
+
+GNU Lesser General Public License v2.1 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
