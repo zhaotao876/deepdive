@@ -62,23 +62,26 @@ def create_sim_obj_from_config(config, rseed=None):
 
     # [PERF 2026-12-07] numba acceleration of the simulation loops.
     #   The config option is:
-    #     use_numba = true | false
-    #   The default (true) uses the accelerated kernels: BOTH simulators
+    #     use_numba = TRUE | FALSE
+    #   It follows the same R-style boolean convention as the other boolean
+    #   options of the DeepDiveR-generated .ini files (vectorize,
+    #   log_uniform_rates, ...), so `configparser.getboolean()` is used
+    #   directly -- it accepts TRUE/FALSE, True/False, true/false, yes/no,
+    #   on/off and 1/0.
+    #   The default (TRUE) uses the accelerated kernels: BOTH simulators
     #   (birth-death and fossil) use a xoshiro256** generator and the fossil
-    #   drawing is fused into a single pass.  Much faster (4-5x), statistically
+    #   drawing is fused into a single pass.  Much faster, statistically
     #   equivalent, but not bit-for-bit identical to the pure-numpy path.
-    #   Set `use_numba = false` to reproduce the original pure-numpy
+    #   Set `use_numba = FALSE` to reproduce the original pure-numpy
     #   behaviour exactly.
     try:
-        _use_numba_raw = config.get("simulations", "use_numba").strip().lower()
-        if _use_numba_raw in ("true", "1", "yes", "on"):
-            use_numba = True
-        elif _use_numba_raw in ("false", "0", "no", "off", ""):
-            use_numba = False
-        else:
-            raise ValueError("unrecognised use_numba value: %r" % _use_numba_raw)
-    except (configparser.NoOptionError, configparser.NoSectionError, ValueError):
+        use_numba = config.getboolean("simulations", "use_numba")
+    except (configparser.NoOptionError, configparser.NoSectionError):
         use_numba = True
+    except ValueError:
+        raise ValueError(
+            "unrecognised use_numba value in the [simulations] section: %r "
+            "(expected TRUE or FALSE)" % config.get("simulations", "use_numba"))
 
     if rseed is None:
         rseed = config.getint("simulations", "training_seed")

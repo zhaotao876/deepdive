@@ -2,7 +2,12 @@
 
 The `[simulations]` section of the DeepDive `.ini` config supports:
 
-    use_numba = false | true
+    use_numba = TRUE | FALSE
+
+It follows the same R-style boolean convention as the other boolean options
+of the DeepDiveR-generated `.ini` files (`vectorize`, `log_uniform_rates`,
+...), so `TRUE`/`FALSE` are the canonical spellings (configparser also
+accepts `True`/`False`, `true`/`false`, `yes`/`no`, `on`/`off` and `1`/`0`).
 
 This script builds a minimal config, reads it back through
 `create_sim_obj_from_config()`, and checks that the options are parsed
@@ -140,10 +145,15 @@ def main():
     print()
 
     # NOTE: the numba path is the DEFAULT in this fork, so an absent
-    # `use_numba` option means use_numba=True.  Set `use_numba = false` to
+    # `use_numba` option means use_numba=True.  Set `use_numba = FALSE` to
     # get the original pure-numpy behaviour.
+    # The value follows the R-style boolean convention of the DeepDiveR-
+    # generated .ini files (TRUE / FALSE).
     cases = [
         ("", True),
+        ("use_numba = FALSE", False),
+        ("use_numba = TRUE", True),
+        # configparser also accepts the other spellings
         ("use_numba = false", False),
         ("use_numba = true", True),
     ]
@@ -161,27 +171,27 @@ def main():
 
     print()
     print("=" * 84)
-    print("behaviour: the 'use_numba=true' path must be reproducible")
+    print("behaviour: the 'use_numba = TRUE' path must be reproducible")
     print("=" * 84)
     # the pure-numpy reference (the numba path is the default, so the
     # reference must disable it explicitly)
-    bd_ref, _ = create_sim_obj_from_config(make_config("use_numba = false"))
+    bd_ref, _ = create_sim_obj_from_config(make_config("use_numba = FALSE"))
     ref = np.asarray(bd_ref.run_simulation(), dtype=float)
-    extra = "use_numba = true"
+    extra = "use_numba = TRUE"
     bd, _ = create_sim_obj_from_config(make_config(extra))
     r = np.asarray(bd.run_simulation(), dtype=float)
     same = r.shape == ref.shape and np.array_equal(r, ref)
     print("  %-14s identical to numpy: %-5s  n_sp=%d"
-          % ("true", same, r.shape[0]))
+          % ("TRUE", same, r.shape[0]))
     # the numba path uses a different PRNG, so it is NOT identical to the
     # numpy path; it must simply be reproducible.
     bd2, _ = create_sim_obj_from_config(make_config(extra))
     r2 = np.asarray(bd2.run_simulation(), dtype=float)
     repro = np.array_equal(r, r2)
     print("  %-14s reproducible:        %-5s  n_sp=%d"
-          % ("true", repro, r2.shape[0]))
+          % ("TRUE", repro, r2.shape[0]))
     if not repro:
-        failures.append(("true", "not reproducible", ""))
+        failures.append(("TRUE", "not reproducible", ""))
 
     print()
     if failures:

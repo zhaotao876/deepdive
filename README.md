@@ -30,7 +30,7 @@ The kernels use a shared **xoshiro256\*\*** generator (`deepdive/prng.py`) whose
 
 > **The accelerated kernels are statistically equivalent to the original, but NOT bit-for-bit identical**, because a different pseudo-random number generator is used inside them. Equivalence is verified by [`tests/verify_numba_modules.py`](tests/verify_numba_modules.py) (Welch t-test over 16 summary statistics) and by [`tests/verify_numba_fast.py`](tests/verify_numba_fast.py) (30 runs per group, p-values 0.332 – 0.970 — i.e. no significant difference).
 >
-> To reproduce the original pure-numpy behaviour **exactly**, set `use_numba = false` (see below).
+> To reproduce the original pure-numpy behaviour **exactly**, set `use_numba = FALSE` (see below).
 
 ### 2. Reduced peak memory
 
@@ -93,11 +93,11 @@ bd = bd_simulator(..., use_numba=True)      # the default
 fossil = fossil_simulator(..., use_numba=True)   # the default
 ```
 
-**In a `.ini` configuration file** (the `[simulations]` section):
+**In a `.ini` configuration file** (the `[simulations]` section) — the value follows the same R-style boolean convention as the other boolean options of the DeepDiveR-generated `.ini` files:
 
 ```ini
 [simulations]
-use_numba = true      # the default; set to false for the pure-numpy path
+use_numba = TRUE        # the default; set to FALSE for the pure-numpy path
 ```
 
 If `numba` is not installed, the package falls back to the pure-numpy path and emits a `RuntimeWarning`.
