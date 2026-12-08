@@ -1,0 +1,44 @@
+cff-version: 1.2.0
+title: "deepdive-fast"
+message: "If you use this software, please cite both this repository and the original DeepDive paper (Nature Communications 15, 4199, 2024)."
+type: software
+authors:
+  - given-names: "Zhao"
+    family-names: "Tao"
+    alias: "zhaotao876"
+repository-code: "https://github.com/zhaotao876/deepdive-fast"
+url: "https://github.com/zhaotao876/deepdive-fast"
+abstract: >-
+  Unofficial performance-optimized fork of DeepDive v1.0.28. Adds
+  numba-accelerated birth-death and fossil simulation kernels driven by a
+  shared xoshiro256** generator, and chunked/streaming computation that
+  reduces the peak memory of the fossil simulation from ~6.15x to ~1.56x of
+  a full-size intermediate array. The accelerated kernels are statistically
+  equivalent to the original pure-numpy implementation but not bit-for-bit
+  identical; use use_numba=False to reproduce the original behaviour
+  exactly. Not affiliated with or endorsed by the DeepDive project.
+keywords:
+  - biodiversity
+  - deep learning
+  - macroevolution
+  - fossil record
+  - birth-death simulation
+  - numba
+license: LGPL-2.1-or-later
+version: "0.1.0"
+references:
+  - type: article
+    authors:
+      - family-names: "Cooper"
+        given-names: "Richard B."
+      - family-names: "Flannery-Sutherland"
+        given-names: "Jonah T."
+      - family-names: "Silvestro"
+        given-names: "Daniele"
+    title: "DeepDive: estimating global biodiversity patterns through time using deep learning"
+    journal: "Nature Communications"
+    volume: 15
+    issue: 1
+    article-number: 4199
+    year: 2024
+    doi: "10.1038/s41467-024-47410-4"

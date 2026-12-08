@@ -1,0 +1,79 @@
+deepdive-fast
+Copyright (C) 2026 zhaotao876
+
+This product includes software derived from DeepDive
+    https://github.com/DeepDive-project/deepdive
+    Copyright (C) Daniele Silvestro and the DeepDive contributors
+    Licensed under the GNU Lesser General Public License v2.1 (see LICENSE)
+
+Upstream version from which this work is derived: DeepDive v1.0.28
+(https://github.com/DeepDive-project/deepdive/tree/v1.0.28).
+
+------------------------------------------------------------------------
+Modifications
+------------------------------------------------------------------------
+
+All modifications were made by zhaotao876 in 2026.
+
+1. Performance (2026-11-09 -- 2026-11-19)
+
+   * bd_simulator.simulate(): the per-time-step bookkeeping of the
+     origination / extinction time arrays was converted from Python lists
+     to numpy arrays with an explicit cursor, and the alive-species index
+     is maintained incrementally instead of being recomputed with
+     np.flatnonzero at every step.
+
+   * feature_extraction.get_range_through_lineages(): the per-species
+     Python loop was replaced by a vectorised numpy computation.
+
+   * fossil_simulator: the fossil sampling was rewritten to build the
+     (n_species x n_areas x n_time_bins) arrays in chunks and to reduce
+     them with an order-preserving accumulation (_accumulate_reduce), so
+     that the peak memory drops from ~6.15x to ~1.56x of a full-size
+     intermediate array.  These changes are bit-for-bit identical to the
+     original.
+
+   * simulation_utilities: the occurrence-level long table (genus /
+     collection_no / stg) is no longer built by default; it is only needed
+     by an external SQS implementation and nothing inside this package
+     consumes it.  Bit-for-bit identical numerical outputs.
+
+   * config_runner: the Region column of the empirical input CSV is cast
+     to str before np.unique(), fixing a pandas dtype-inference error.
+
+   * The scaling of target_n_occs no longer zeroes out the fossil records.
+
+2. numba acceleration (2026-12-07)
+
+   * deepdive/prng.py (new): a shared xoshiro256** pseudo-random number
+     generator with a 256-bit uint64[4] state.
+
+   * deepdive/bd_simulator_numba.py (new): a compiled birth-death kernel
+     that draws the per-species uniforms inside the kernel.
+
+   * deepdive/fossil_simulator_numba.py (new): a compiled kernel for the
+     per-species geographic-range loop, and a fused implementation of
+     draw_fossils() that computes the sampling probability once, accumulates
+     the log-probability on the fly, and draws the mask and the fossil
+     counts in a single pass.
+
+   * The accelerated kernels use xoshiro256** instead of numpy's PCG64, so
+     their results are statistically equivalent to the pure-numpy path but
+     NOT bit-for-bit identical.  Equivalence is verified by
+     tests/verify_numba_modules.py (a Welch t-test over 16 summary
+     statistics).  The pure-numpy path remains available via
+     `use_numba=False`.
+
+------------------------------------------------------------------------
+Citation
+------------------------------------------------------------------------
+
+When reporting results produced with this code, please cite both this fork
+and the original paper:
+
+  Cooper RB, Flannery-Sutherland JT, Silvestro D. (2024) DeepDive:
+  estimating global biodiversity patterns through time using deep
+  learning.  Nature Communications 15, 4199.
+  https://doi.org/10.1038/s41467-024-47410-4
+
+and see CITATION.cff for the citation of this repository.

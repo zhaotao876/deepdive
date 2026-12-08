@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.bak
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Numba's on-disk compilation cache
+**/__pycache__/
+*.nbi
+*.nbc
+
+# Local development scratch
+bak/
+*.pdf
+
+# Large binary regression snapshots (the test *scripts* are tracked, the
+# .npz reference data is not -- see tests/README.md)
+tests/golden/
+*.npz
