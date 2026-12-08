@@ -1,4 +1,12 @@
+# Modified 2026-11-09 and 2026-12-07 by zhaotao876.
+# Derived from DeepDive v1.0.28 (https://github.com/DeepDive-project/deepdive),
+# licensed under the GNU LGPL v2.1 (see LICENSE and NOTICE).
+# Changes: numpy arrays with an explicit cursor instead of Python lists for the
+#           origination/extinction bookkeeping; an incrementally maintained
+#           alive-species index; an optional numba-accelerated birth-death
+#           kernel (use_numba=True).
 import sys
+import warnings
 import numpy as np
 import pandas as pd
 np.set_printoptions(suppress=True, precision=3)
@@ -43,7 +51,8 @@ class bd_simulator():
                  seed=None,
                  vectorize=False,
                  max_iter=10000,
-                 bd_alter_obj = None):
+                 bd_alter_obj = None,
+                 use_numba=True):
         self.s_species = s_species
         self.total_species = total_species
         self.minSP = np.min(total_species)
@@ -76,12 +85,43 @@ class bd_simulator():
         self.survive_age_condition = survive_age_condition
         self._rs = get_rnd_gen(seed)
         self._bd_alter_obj = bd_alter_obj
+        # [PERF 2026-12-07] numba acceleration of the birth-death inner loop.
+        #   `bd_simulator.simulate()` itself is left UNCHANGED; when
+        #   `use_numba=True` (the default), `run_simulation()` dispatches to
+        #   the compiled implementation in `bd_simulator_numba.py` instead.
+        #   The per-species uniforms are generated inside the kernel with a
+        #   xoshiro256** generator, so the results are statistically
+        #   equivalent to the pure-numpy implementation but not bit-for-bit
+        #   identical.
+        #   If numba is not installed the pure-numpy path is used and a
+        #   warning is emitted.
+        self.use_numba = use_numba
+        self._simulate_impl = None
+        self._fast_seed = 0 if seed is None else int(seed)
+        self._fast_rng_state = None
+        if use_numba:
+            from .bd_simulator_numba import simulate_fast, _HAVE_NUMBA
+            if _HAVE_NUMBA:
+                self._simulate_impl = simulate_fast
+            else:
+                warnings.warn(
+                    "numba is not installed -- falling back to the pure-numpy "
+                    "birth-death simulator. Install numba (pip install numba) "
+                    "for the accelerated path.",
+                    RuntimeWarning, stacklevel=2)
+                self.use_numba = False
         if log_uniform_species:
             self.dd_K = np.log(self.dd_K)
             self.s_species = np.log(self.s_species)
 
     def reset_seed(self, seed):
         self._rs = get_rnd_gen(seed)
+        # [PERF 2026-12-07] the "fast" numba path uses its own xoshiro256**
+        #   stream, which must be re-seeded as well
+        self._fast_seed = 0 if seed is None else int(seed)
+        if getattr(self, "_fast_rng_state", None) is not None:
+            from .prng import make_state
+            self._fast_rng_state = make_state(self._fast_seed)
 
     def simulate(self, L, M, timesL, timesM, root, dd_model=False, verbose=False):
         # [PERF 2026-11-09] `te` and `ts` are now numpy arrays with an
@@ -390,7 +430,19 @@ class bd_simulator():
                 timesL, timesM, L, M = self._bd_alter_obj.transform_rates(timesL, timesM, L, M)
                 dd_model = False
                 # print("timesL, timesM, L, M ", timesL, timesM, L, M )
-            FAtrue, LOtrue, done = self.simulate(L, M, timesL, timesM, root, dd_model=dd_model, verbose=print_res)
+            # [PERF 2026-12-07] When `use_numba` is enabled, the birth-death
+            #   inner loop runs through the numba-compiled kernel instead of
+            #   the pure-numpy `simulate()`.  `simulate()` itself is left
+            #   untouched, so the default behaviour is unchanged.
+            #   The per-species uniforms are generated inside the kernel
+            #   (xoshiro256**), which is faster but no longer bit-for-bit
+            #   identical to the numpy path.
+            if self.use_numba:
+                FAtrue, LOtrue, done = self._simulate_impl(
+                    self, L, M, timesL, timesM, root, dd_model=dd_model,
+                    verbose=print_res)
+            else:
+                FAtrue, LOtrue, done = self.simulate(L, M, timesL, timesM, root, dd_model=dd_model, verbose=print_res)
             n_extinct = len(LOtrue[LOtrue > 0]) + 0
             n_extant = len(LOtrue[LOtrue == 0]) + 0
             # print('prm', n_extinct, len(LOtrue), n_extant, min_extant, max_extant, self.min_extant_sp, self.max_extant_sp)

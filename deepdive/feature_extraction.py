@@ -1,3 +1,10 @@
+# Modified 2026-11-19 by zhaotao876.
+# Derived from DeepDive v1.0.28 (https://github.com/DeepDive-project/deepdive),
+# licensed under the GNU LGPL v2.1 (see LICENSE and NOTICE).
+# Changes: a vectorised get_range_through_lineages(); a chunked, order-preserving
+#           reduction helper (_accumulate_reduce) so that the
+#           (n_species x n_areas x n_time_bins) arrays are never built in full
+#           (bit-for-bit identical results).
 import sys
 import numpy as np
 import pandas as pd
