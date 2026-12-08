@@ -79,7 +79,7 @@ def collect(vec, total_sp, n_rep, mode, seed0=5000):
                   p_mass_speciation=[0, 0.01],
                   p_mass_extinction=[0, 0.00924])
         if mode != "current":
-            kw["use_numba"] = mode
+            kw["use_numba"] = (mode == "numba")
         b = bd_simulator(**kw)
         r = np.asarray(b.run_simulation(), dtype=float)
         fa = r[:, 0]
@@ -98,12 +98,12 @@ def check_determinism():
     print("=" * 78)
     print("1) DETERMINISM -- the same seed must give the same result")
     print("=" * 78)
-    for mode in ("current", "numba"):
+    for mode in ("current", "numpy", "numba"):
         kw = dict(total_species=[500, 2000], root_r=[30., 100], seed=7,
                   vectorize=False, p_mass_speciation=[0, 0.01],
                   p_mass_extinction=[0, 0.00924])
         if mode != "current":
-            kw["use_numba"] = mode
+            kw["use_numba"] = (mode == "numba")
         a = bd_simulator(**kw).run_simulation()
         b = bd_simulator(**kw).run_simulation()
         print("   mode=%-8s reproducible=%s  n_sp=%d"
@@ -119,7 +119,7 @@ def check_stats():
     names = ["n_species", "n_extinct", "n_extant", "mean_orig_time", "mean_ext_time"]
     for vec in (True, False):
         for total_sp in ([1000, 5000], [5000, 20000]):
-            a = collect(vec, total_sp, n_rep, "current")
+            a = collect(vec, total_sp, n_rep, "numpy")
             b = collect(vec, total_sp, n_rep, "numba")
             print("   vec=%-5s total_sp=%s  (%d runs per group)"
                   % (vec, total_sp, n_rep))
@@ -145,7 +145,7 @@ def bench():
                       vectorize=vec, p_mass_speciation=[0, 0.01],
                       p_mass_extinction=[0, 0.00924])
 
-            b = bd_simulator(**kw)
+            b = bd_simulator(use_numba=False, **kw)
             t = time.perf_counter()
             for _ in range(rep):
                 r_cur = b.run_simulation()
