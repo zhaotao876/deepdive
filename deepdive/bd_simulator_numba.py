@@ -1,6 +1,6 @@
 """Numba-accelerated birth-death simulation.
 
-This file was added in 2026 by zhaotao876 to the DeepDive v1.0.28 codebase
+This file was added in 2026 by Tao Zhao to the DeepDive v1.0.28 codebase
 (https://github.com/DeepDive-project/deepdive), which is licensed under the
 GNU LGPL v2.1 (see LICENSE and NOTICE).
 

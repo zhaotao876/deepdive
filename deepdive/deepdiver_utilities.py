@@ -1,4 +1,4 @@
-# Modified 2026-11-19 and 2026-12-07 by zhaotao876.
+# Modified 2026-11-19 and 2026-12-07 by Tao Zhao.
 # Derived from DeepDive v1.0.28 (https://github.com/DeepDive-project/deepdive),
 # licensed under the GNU LGPL v2.1 (see LICENSE and NOTICE).
 # Changes: the occurrence-level long table is no longer built by default; a

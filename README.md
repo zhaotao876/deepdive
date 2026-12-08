@@ -4,9 +4,13 @@
 > Not affiliated with, endorsed by, or supported by the DeepDive project or its authors.
 > Distributed under the same [GNU LGPL v2.1](LICENSE) licence as the original (see also [NOTICE](NOTICE)).
 
-If you use this code in a publication, please cite **both** this fork (see [`CITATION.cff`](CITATION.cff)) and the original paper:
+If you use this code in a publication, please cite **both** this fork and the original paper:
 
 > Cooper RB, Flannery-Sutherland JT, Silvestro D. *DeepDive: estimating global biodiversity patterns through time using deep learning.* **Nature Communications 15**, 4199 (2024). [doi:10.1038/s41467-024-47410-4](https://doi.org/10.1038/s41467-024-47410-4)
+
+and this repository (GitHub renders a "Cite this repository" button from [`CITATION.cff`](CITATION.cff)):
+
+> Zhao T. (2026) *deepdive-fast*, version 0.1.0. <https://github.com/zhaotao876/deepdive-fast> (ORCID: [0000-0003-3922-5218](https://orcid.org/0000-0003-3922-5218))
 
 ---
 
@@ -48,7 +52,7 @@ The fossil simulation and the feature extraction were rewritten to build the `(n
 
 ## ⚠️ Installation: package-name conflict
 
-This fork keeps the **import name** `deepdive` for backwards compatibility, so its PyPI distribution (`deepdive-fast`) installs into the same `site-packages/deepdive/` directory as the official `deepdive` package.
+This fork keeps the **import name** `deepdive` for backwards compatibility, so it installs into the same `site-packages/deepdive/` directory as the official `deepdive` package.
 
 **Install it in a clean virtual environment**, or uninstall the official package first:
 
@@ -59,11 +63,7 @@ pip uninstall deepdive            # if the official package is present
 pip install git+https://github.com/zhaotao876/deepdive-fast@main
 ```
 
-To get the accelerated kernels, also install `numba`:
-
-```bash
-pip install numba
-```
+`numba` is a regular dependency and is installed automatically. If it is missing anyway (e.g. because it could not be built for your platform), the package still works but falls back to the pure-numpy code path and emits a `RuntimeWarning`.
 
 Sanity check that you are running **this** fork and not the official package:
 
@@ -73,6 +73,8 @@ Sanity check that you are running **this** fork and not the official package:
 '0.1.0'
 >>> dd.__fork_of__
 'DeepDive-project/deepdive@v1.0.28'
+>>> dd.__author__
+'Tao Zhao'
 >>> dd.__disclaimer__[:40]
 'Unofficial performance-optimized fork of De'
 ```
@@ -150,3 +152,5 @@ python tests/verify_step0.py
 ## Licence
 
 GNU Lesser General Public License v2.1 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+The original DeepDive is copyright (C) Daniele Silvestro and the DeepDive contributors; the modifications in this fork are copyright (C) 2026 Tao Zhao.

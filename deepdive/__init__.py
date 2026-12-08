@@ -7,6 +7,7 @@ licence as the original (see LICENSE and NOTICE).
 
 Derived from:  DeepDive v1.0.28 (https://github.com/DeepDive-project/deepdive)
 Original author:  Daniele Silvestro
+Modified by:  Tao Zhao (ORCID 0000-0003-3922-5218)
 Paper:  Cooper RB, Flannery-Sutherland JT, Silvestro D. (2024) DeepDive:
         estimating global biodiversity patterns through time using deep
         learning.  Nature Communications 15, 4199.
@@ -36,6 +37,8 @@ import warnings as _warnings
 
 __version__ = '0.1.0'
 __fork_of__ = 'DeepDive-project/deepdive@v1.0.28'
+__author__ = 'Tao Zhao'
+__orcid__ = '0000-0003-3922-5218'
 __disclaimer__ = (
     "Unofficial performance-optimized fork of DeepDive v1.0.28. "
     "Not affiliated with or endorsed by the DeepDive project or its authors."

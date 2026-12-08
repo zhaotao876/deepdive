@@ -1,4 +1,4 @@
-# Modified 2026-11-09 and 2026-12-07 by zhaotao876.
+# Modified 2026-11-09 and 2026-12-07 by Tao Zhao.
 # Derived from DeepDive v1.0.28 (https://github.com/DeepDive-project/deepdive),
 # licensed under the GNU LGPL v2.1 (see LICENSE and NOTICE).
 # Changes: numpy arrays with an explicit cursor instead of Python lists for the

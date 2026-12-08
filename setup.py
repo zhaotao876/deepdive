@@ -18,41 +18,48 @@ trying to install it on Python %s.%s.
 
 
 requirements_list = [
-    "numpy>=1.22.3",
+    "numpy>=2.0.2",
     "matplotlib>=3.5.2",
     "pandas>=1.4.3",
     "scipy>=1.8.1",
-    "tensorflow>=2.8.0",
+    "tensorflow>=2.18.0",
     "seaborn>=0.11.2",
-    "keras>=2.8.0",
+    "keras>=3.0.0",
     "scikit-learn>=1.6.1",
+    # numba is a CORE dependency: the accelerated simulation kernels are the
+    # default code path in this fork.  Without numba the package still runs,
+    # but on the much slower pure-numpy path (with a RuntimeWarning).
+    "numba>=0.61.0",
 ]
 
-# numba is an *optional* dependency: the package works without it (the
-# pure-numpy code path is used and a warning is emitted), but the accelerated
-# simulation kernels require it.
-extras_require = {
-    "fast": ["numba>=0.61.0"],
-}
-
+# NOTE on the metadata below:
+#
+# This project is distributed through GitHub, not through PyPI, so the
+# `author` / `author_email` / `maintainer` fields are deliberately omitted --
+# they exist to populate a PyPI project page, which this project does not
+# have, and the `author` field cannot express "the original author plus the
+# fork maintainer" with more than one e-mail address anyway.
+#
+# Attribution is carried instead by:
+#   * NOTICE   -- the copyright attribution and the full list of changes
+#   * LICENSE  -- the GNU LGPL v2.1 that the original work is licensed under
+#   * README.md and deepdive/__init__.py -- the fork statement
+#   * the header of every modified source file (LGPL v2.1 section 2(b))
+#   * CITATION.cff -- the machine-readable citation of this repository
+#
 setuptools.setup(
     name="deepdive-fast",
     version="0.1.0",
-    author="Daniele Silvestro",
-    author_email="zhaotao876@users.noreply.github.com",
     description=(
         "Unofficial performance-optimized fork of DeepDive: diversity "
         "estimation using deep learning, with numba-accelerated simulation "
         "kernels and reduced peak memory"
     ),
-    long_description=open(os.path.join(os.path.dirname(__file__), "README.md"),
-                         encoding="utf-8").read(),
-    long_description_content_type="text/markdown",
     url="https://github.com/zhaotao876/deepdive-fast",
     project_urls={
         "Source": "https://github.com/zhaotao876/deepdive-fast",
         "Upstream project": "https://github.com/DeepDive-project/deepdive",
-        "Paper": ("https://doi.org/10.1038/s41467-024-47410-4"),
+        "Paper": "https://doi.org/10.1038/s41467-024-47410-4",
     },
     packages=setuptools.find_packages(),
     classifiers=[
@@ -66,5 +73,4 @@ setuptools.setup(
     ],
     python_requires=">=3.10",
     install_requires=requirements_list,
-    extras_require=extras_require,
 )

@@ -1,4 +1,4 @@
-# Modified 2026-11-19 by zhaotao876.
+# Modified 2026-11-19 by Tao Zhao.
 # Derived from DeepDive v1.0.28 (https://github.com/DeepDive-project/deepdive),
 # licensed under the GNU LGPL v2.1 (see LICENSE and NOTICE).
 # Changes: a vectorised get_range_through_lineages(); a chunked, order-preserving

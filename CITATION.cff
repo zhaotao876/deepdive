@@ -3,8 +3,9 @@ title: "deepdive-fast"
 message: "If you use this software, please cite both this repository and the original DeepDive paper (Nature Communications 15, 4199, 2024)."
 type: software
 authors:
-  - given-names: "Zhao"
-    family-names: "Tao"
+  - given-names: "Tao"
+    family-names: "Zhao"
+    orcid: "https://orcid.org/0000-0003-3922-5218"
     alias: "zhaotao876"
 repository-code: "https://github.com/zhaotao876/deepdive-fast"
 url: "https://github.com/zhaotao876/deepdive-fast"
@@ -15,7 +16,7 @@ abstract: >-
   reduces the peak memory of the fossil simulation from ~6.15x to ~1.56x of
   a full-size intermediate array. The accelerated kernels are statistically
   equivalent to the original pure-numpy implementation but not bit-for-bit
-  identical; use use_numba=False to reproduce the original behaviour
+  identical; use use_numba = FALSE to reproduce the original behaviour
   exactly. Not affiliated with or endorsed by the DeepDive project.
 keywords:
   - biodiversity

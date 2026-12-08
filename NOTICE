@@ -1,5 +1,5 @@
 deepdive-fast
-Copyright (C) 2026 zhaotao876
+Copyright (C) 2026 Tao Zhao
 
 This product includes software derived from DeepDive
     https://github.com/DeepDive-project/deepdive
@@ -13,7 +13,8 @@ Upstream version from which this work is derived: DeepDive v1.0.28
 Modifications
 ------------------------------------------------------------------------
 
-All modifications were made by zhaotao876 in 2026.
+All modifications were made by Tao Zhao in 2026.
+GitHub: https://github.com/zhaotao876 (ORCID: 0000-0003-3922-5218)
 
 1. Performance (2026-11-09 -- 2026-11-19)
 
@@ -76,4 +77,8 @@ and the original paper:
   learning.  Nature Communications 15, 4199.
   https://doi.org/10.1038/s41467-024-47410-4
 
-and see CITATION.cff for the citation of this repository.
+and see CITATION.cff for the citation of this repository:
+
+  Zhao T. (2026) deepdive-fast, version 0.1.0.
+  https://github.com/zhaotao876/deepdive-fast
+  (ORCID: 0000-0003-3922-5218)

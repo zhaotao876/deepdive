@@ -10,6 +10,11 @@ venv/
 *.nbi
 *.nbc
 
+# Python build artefacts
+build/
+dist/
+*.egg-info/
+
 # Local development scratch
 bak/
 *.pdf
