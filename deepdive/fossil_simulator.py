@@ -1,11 +1,12 @@
-# Modified 2026-11-19 and 2026-12-07 by Tao Zhao.
+# Modified 2026-11-19, 2026-12-07 and 2026-12-08 by Tao Zhao.
 # Derived from DeepDive v1.0.28 (https://github.com/DeepDive-project/deepdive),
 # licensed under the GNU LGPL v2.1 (see LICENSE and NOTICE).
 # Changes: chunked/streaming construction and order-preserving reduction of the
 #           (n_species x n_areas x n_time_bins) arrays, which lowers the peak
 #           memory from ~6.15x to ~1.56x of a full-size intermediate array
 #           (bit-for-bit identical results); an optional numba-accelerated
-#           geographic-range kernel and a fused draw_fossils() (use_numba=True).
+#           geographic-range kernel and a fused draw_fossils() (use_numba=True);
+#           an in-place, chunked target_n_occs rescaling.
 import sys
 import warnings
 import numpy as np
@@ -26,6 +27,45 @@ SMALL_NUMBER = 1e-10
 # _accumulate_reduce below), so the output is bitwise identical for any chunk
 # size. It is only a memory / cache trade-off.
 DEFAULT_CHUNK_SIZE = 25000
+
+
+# [MEM 2026-12-08] Rescale the fossil counts in place, chunk by chunk.
+#
+# Equivalent to
+#     np.round(fossils_per_area / n_fossils * m).astype(int)
+# but without ever holding more than one float64 chunk in memory.
+#
+# The arithmetic per element is unchanged (divide, multiply, round half to
+# even, truncate towards zero), so the result is bit-for-bit identical to
+# the original expression.  np.rint() implements the same "round half to
+# even" rule as np.round() for finite values.
+def _rescale_fossil_counts_inplace(fossils_per_area, n_fossils, m):
+    """Rescale the (n_species x n_areas x n_bins) fossil counts in place.
+
+    Parameters
+    ----------
+    fossils_per_area : ndarray of int
+        The counts to rescale.  Modified in place (and returned).
+    n_fossils : number
+        The current total number of fossils.
+    m : number
+        The target total number of fossils.
+
+    Returns
+    -------
+    ndarray of int
+        The same array, with the values rescaled.
+    """
+    n_species = fossils_per_area.shape[0]
+    chunk = min(DEFAULT_CHUNK_SIZE, max(1, n_species))
+    for lo in range(0, n_species, chunk):
+        hi = min(lo + chunk, n_species)
+        buf = fossils_per_area[lo:hi].astype(np.float64)
+        buf /= n_fossils
+        buf *= m
+        np.rint(buf, out=buf)
+        fossils_per_area[lo:hi] = buf.astype(np.int64)
+    return fossils_per_area
 
 
 # [PERF 2026-11-19] _accumulate_reduce() is defined in feature_extraction.py
@@ -669,7 +709,35 @@ class fossil_simulator():
             else:
                 m = n_fossils
 
-            fossils_per_area = np.round(fossils_per_area / n_fossils * m).astype(int)
+            # [MEM 2026-12-08] The rescaling is now done in place, chunk by
+            # chunk along the species axis.
+            #
+            # The original single expression
+            #     fossils_per_area = np.round(fossils_per_area / n_fossils * m).astype(int)
+            # built up to THREE full size (n_species x n_areas x n_bins) arrays
+            # at the same time:
+            #     1. the int64 input,
+            #     2. the float64 result of the division/multiplication,
+            #     3. the int64 result of the astype(),
+            # i.e. ~3 x 5.76 GB = ~17 GB for n_species = 1.8M, n_areas = 10,
+            # n_bins = 40.  That transient peak, not the output itself, is what
+            # made the process get killed.
+            #
+            # The chunked version keeps only ONE float64 chunk alive at a
+            # time (plus the int64 output), so the transient peak drops to
+            # ~1 x 5.76 GB + a small chunk buffer.
+            #
+            # The result is BIT-FOR-BIT IDENTICAL to the original: the
+            # arithmetic per element is the same sequence of operations
+            # (divide by n_fossils, multiply by m, round half to even) and
+            # np.rint() is the same rounding rule as np.round() for finite
+            # values (both round half to even).  The chunking only changes
+            # WHICH elements are processed together, not how each element is
+            # computed, so no floating point reassociation can occur.
+            # (np.round() on an integer array would raise, hence the explicit
+            # float64 chunk buffer.)
+            fossils_per_area = _rescale_fossil_counts_inplace(
+                fossils_per_area, n_fossils, m)
             # print("fossils_per_area", fossils_per_area.shape)
             max_n_loc = np.einsum('sat -> at', fossils_per_area)
             expected_n_localities_with_fossils[

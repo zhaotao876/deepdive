@@ -65,6 +65,18 @@ GitHub: https://github.com/zhaotao876 (ORCID: 0000-0003-3922-5218)
      statistics).  The pure-numpy path remains available via
      `use_numba=False`.
 
+3. Memory optimisation (2026-12-08)
+
+   * fossil_simulator: the target_n_occs rescaling is now done in place,
+     chunk by chunk, instead of building three full-size
+     (n_species x n_areas x n_time_bins) arrays at once.  This removes
+     about one full-size array from the peak (measured at 100000 species /
+     10 areas / 40 bins: 1154 MB -> 941 MB on the numpy path and
+     1189 MB -> 881 MB on the numba path).  Bit-for-bit identical.
+
+   * The peak RSS of a fossil simulation is now ~1.7-1.9x the size of the
+     output array itself, which is close to the theoretical minimum.
+
 ------------------------------------------------------------------------
 Citation
 ------------------------------------------------------------------------

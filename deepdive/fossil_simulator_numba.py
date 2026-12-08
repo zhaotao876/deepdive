@@ -4,6 +4,10 @@ This file was added in 2026 by Tao Zhao to the DeepDive v1.0.28 codebase
 (https://github.com/DeepDive-project/deepdive), which is licensed under the
 GNU LGPL v2.1 (see LICENSE and NOTICE).
 
+Modified 2026-12-08 by Tao Zhao: the target_n_occs rescaling is done in place
+instead of building three full size arrays at once (bit-for-bit identical
+results).
+
 This module is the numba implementation of the two hot spots of
 ``fossil_simulator``:
 
@@ -69,6 +73,7 @@ behavioural difference.
 import numpy as np
 
 from .prng import xoshiro_next, make_state
+from .fossil_simulator import _rescale_fossil_counts_inplace
 
 try:
     from numba import njit
@@ -358,7 +363,13 @@ def draw_fossils_fast(self, species_specific_rate, geo_table,
         else:
             m = n_fossils
 
-        fossils_per_area = np.round(fossils_per_area / n_fossils * m).astype(int)
+        # [MEM 2026-12-08] In-place, chunked rescaling -- see the comment on
+        # _rescale_fossil_counts_inplace() in fossil_simulator.py.  The result
+        # is bit-for-bit identical to the original
+        #     np.round(fossils_per_area / n_fossils * m).astype(int)
+        # but the transient float64 copy of the whole array is avoided.
+        fossils_per_area = _rescale_fossil_counts_inplace(
+            fossils_per_area, n_fossils, m)
         max_n_loc = np.einsum('sat -> at', fossils_per_area)
         expected_n_localities_with_fossils[
             expected_n_localities_with_fossils > max_n_loc] = max_n_loc[

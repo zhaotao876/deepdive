@@ -19,6 +19,10 @@ dist/
 bak/
 *.pdf
 
+# Deferred / experimental work that is kept locally but is not part of the
+# release
+.local-backups/
+
 # Large binary regression snapshots (the test *scripts* are tracked, the
 # .npz reference data is not -- see tests/README.md)
 tests/golden/

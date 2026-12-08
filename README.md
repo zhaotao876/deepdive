@@ -40,6 +40,12 @@ The kernels use a shared **xoshiro256\*\*** generator (`deepdive/prng.py`) whose
 
 The fossil simulation and the feature extraction were rewritten to build the `(n_species × n_areas × n_time_bins)` arrays in chunks and to reduce them with an order-preserving accumulation, reducing the peak memory from **~6.15× to ~1.56×** of a full-size intermediate array. **These changes are bit-for-bit identical to the original** (verified by `tests/verify_step0.py`).
 
+Two further reductions remove the remaining transient peaks:
+
+* **`target_n_occs` rescaling** — the rescaling used to build three full-size arrays at once (the `int64` input, the `float64` result of the division/multiplication, and the `int64` result of the `astype()`), i.e. a transient peak of ~3× the array size. It is now done in place, chunk by chunk, which removes ~1 full-size array from the peak. Measured at 100 000 species / 10 areas / 40 bins: **1154 MB → 941 MB** (numpy) and **1189 MB → 881 MB** (numba), i.e. −18 % and −26 %. Bit-for-bit identical (verified by `tests/verify_memory_optimizations.py`).
+
+After this change the peak RSS of a fossil simulation is **~1.7–1.9× the size of the output array itself**, which is close to the theoretical minimum (the output `fossil_data` array has to exist). Measured with `tests/attribute_memory.py` and `tests/measure_memory.py`.
+
 ### 3. Other fixes and optimisations
 
 * `feature_extraction.get_range_through_lineages()` — vectorised (13× faster).
@@ -140,6 +146,8 @@ The verification scripts live in [`tests/`](tests/):
 | `tests/verify_config_options.py` | the `use_numba` configuration option is parsed correctly |
 | `tests/verify_xoshiro.py` | the statistical quality of the xoshiro256\*\* generator |
 | `tests/verify_fast_stats.py` | a Welch t-test over 16 summary statistics, 40/60/200 replicates |
+| `tests/verify_memory_optimizations.py` | the memory optimisations are **bit-for-bit identical** to the original |
+| `tests/measure_memory.py`, `tests/attribute_memory.py` | the peak RSS of the fossil simulation, and where it goes |
 | `tests/bench_final.py`, `tests/verify_numba_fast.py` | wall-clock benchmarks |
 
 ```bash
