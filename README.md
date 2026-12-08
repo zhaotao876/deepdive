@@ -40,7 +40,7 @@ The kernels use a shared **xoshiro256\*\*** generator (`deepdive/prng.py`) whose
 
 The fossil simulation and the feature extraction were rewritten to build the `(n_species × n_areas × n_time_bins)` arrays in chunks and to reduce them with an order-preserving accumulation, reducing the peak memory from **~6.15× to ~1.56×** of a full-size intermediate array. **These changes are bit-for-bit identical to the original** (verified by `tests/verify_step0.py`).
 
-Two further reductions remove the remaining transient peaks:
+One further reduction removes the remaining transient peak:
 
 * **`target_n_occs` rescaling** — the rescaling used to build three full-size arrays at once (the `int64` input, the `float64` result of the division/multiplication, and the `int64` result of the `astype()`), i.e. a transient peak of ~3× the array size. It is now done in place, chunk by chunk, which removes ~1 full-size array from the peak. Measured at 100 000 species / 10 areas / 40 bins: **1154 MB → 941 MB** (numpy) and **1189 MB → 881 MB** (numba), i.e. −18 % and −26 %. Bit-for-bit identical (verified by `tests/verify_memory_optimizations.py`).
 
