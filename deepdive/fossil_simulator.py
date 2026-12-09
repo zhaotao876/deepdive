@@ -8,7 +8,6 @@
 #           geographic-range kernel and a fused draw_fossils() (use_numba=True);
 #           an in-place, chunked target_n_occs rescaling.
 import sys
-import warnings
 import numpy as np
 import pandas as pd
 np.set_printoptions(suppress=True, precision=3)
@@ -168,8 +167,8 @@ class fossil_simulator():
         #   fossil drawing is fused into a single pass.  Much faster, but not
         #   bit-for-bit identical to the numpy path (statistically equivalent
         #   instead).
-        #   If numba is not installed the pure-numpy path is used and a
-        #   warning is emitted.
+        #   [MEM 2026-12-09] numba is required when use_numba=True: the numba
+        #   path streams the fossil counts, the pure-numpy path does not.
         self.use_numba = use_numba
         self._fast_seed = 0 if seed is None else int(seed)
         self._fast_rng_state = None
@@ -181,16 +180,18 @@ class fossil_simulator():
                 draw_fossils_fast,
                 _HAVE_NUMBA,
             )
-            if _HAVE_NUMBA:
-                self._fossil_numba = draw_fossils_fast
-                self._geo_numba = simulate_geo_ranges_fast
-            else:
-                warnings.warn(
-                    "numba is not installed -- falling back to the pure-numpy "
-                    "fossil simulator. Install numba (pip install numba) for "
-                    "the accelerated path.",
-                    RuntimeWarning, stacklevel=2)
-                self.use_numba = False
+            if not _HAVE_NUMBA:
+                # [MEM 2026-12-09] No silent fallback any more: the numba path
+                #   is the only one that streams the fossil counts instead of
+                #   materialising the full (species x area x time bin) array,
+                #   so falling back to pure numpy would quietly restore the
+                #   memory profile that this option exists to avoid.
+                raise ImportError(
+                    "use_numba=True requires numba. Install it with "
+                    "`python -m pip install numba`, or pass use_numba=False "
+                    "to use the pure-numpy implementation.")
+            self._fossil_numba = draw_fossils_fast
+            self._geo_numba = simulate_geo_ranges_fast
 
     def reset_seed(self, seed):
         self._rs = get_rnd_gen(seed)
@@ -954,10 +955,28 @@ class fossil_simulator():
         # set to 0 the number of localities outside the clade age range
         clade_span = (global_true_trajectory == 0).nonzero()[0]
         number_of_localities[:, clade_span] = 0
-        fossils_record, n_localities_w_fossils = self.draw_fossils(species_specific_rate=species_specific_rate,
-                                                                   geo_table=geo_table,
-                                                                   species_presence_absence_data=species_presence_absence_data,
-                                                                   number_of_localities=number_of_localities)
+
+        if return_sqs_data and self.use_numba:
+            # [MEM 2026-12-09] The numba path streams the fossil counts and
+            #   never materialises the full (species, area, time) array, so it
+            #   cannot enumerate individual occurrences.
+            raise NotImplementedError(
+                "return_sqs_data=True is not supported with use_numba=True; "
+                "use use_numba=False to build the SQS input table.")
+
+        fossils_record = self.draw_fossils(species_specific_rate=species_specific_rate,
+                                           geo_table=geo_table,
+                                           species_presence_absence_data=species_presence_absence_data,
+                                           number_of_localities=number_of_localities)
+
+        # [MEM 2026-12-09] With use_numba=True, draw_fossils() returns a dict
+        #   of reduced products instead of the full counts array (which no
+        #   longer exists).  The keys below are filled from that dict.
+        streamed = isinstance(fossils_record, dict)
+        if streamed:
+            n_localities_w_fossils = fossils_record['n_localities_w_fossils']
+        else:
+            fossils_record, n_localities_w_fossils = fossils_record
 
         # print("np.size(a_var == 0) / np.size(a_var == 0)",
         #       np.sum(number_of_localities == 0) / np.size(number_of_localities), r_p_gap)
@@ -990,12 +1009,18 @@ class fossil_simulator():
         # # use this as the mean of a poisson distribution to find actual values (i.e. not the mean)
         # fossils_from_poisson = self._rs.poisson(expected_number_of_fossils)
 
-        global_fossil_trajectory = calculate_global_trajectory(fossils_record)
-        local_fossil_trajectory = calculate_local_trajectory(fossils_record)
+        if streamed:
+            global_fossil_trajectory = fossils_record['global_fossil_trajectory']
+            local_fossil_trajectory = fossils_record['local_fossil_trajectory']
+            n_occurrences = fossils_record['n_occurrences']
+            n_sampled_species = fossils_record['n_sampled_species']
+        else:
+            global_fossil_trajectory = calculate_global_trajectory(fossils_record)
+            local_fossil_trajectory = calculate_local_trajectory(fossils_record)
 
-        occ_sp = np.einsum('sat -> s', fossils_record)
-        n_occurrences = np.sum(occ_sp)
-        n_sampled_species = np.sum(occ_sp > 0)
+            occ_sp = np.einsum('sat -> s', fossils_record)
+            n_occurrences = np.sum(occ_sp)
+            n_sampled_species = np.sum(occ_sp > 0)
         tot_br_length = np.sum(sp_x[:, 0] - sp_x[:, 1])
 
         # print("\n\n\n")
@@ -1009,7 +1034,12 @@ class fossil_simulator():
              'local_true_trajectory': local_true_trajectory,
              'global_fossil_trajectory': global_fossil_trajectory,
              'local_fossil_trajectory': local_fossil_trajectory,
+             # [MEM 2026-12-09] With use_numba=True this is the dict of reduced
+             # products returned by draw_fossils(); the full counts array is
+             # never materialised.  With use_numba=False it is the array.
              'fossil_data': fossils_record,
+             'streamed_fossils': streamed,
+             'fossil_summary': fossils_record if streamed else None,
              'geo_table': geo_table,
              'species_presence_absence_data': species_presence_absence_data,
              # [REMOVED 2026-11-19] 'e_species_space_time_table' was never read by any

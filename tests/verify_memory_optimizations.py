@@ -195,6 +195,29 @@ def test_fossil_simulator():
                                 return_sqs_data=False)
         got = sim['fossil_data']
 
+        if use_numba:
+            # [MEM 2026-12-09] the numba path streams the counts and returns
+            #   a dict of reduced products instead of the full array
+            check("%s: the fossil data is streamed" % label,
+                  sim['streamed_fossils'] and isinstance(got, dict),
+                  "keys=%d" % len(got))
+            check("%s: the streamed summary is internally consistent" % label,
+                  int(np.sum(got['occ_time'])) == got['n_occurrences']
+                  and np.all(got['global_fossil_trajectory']
+                             <= got['occ_time'])
+                  and got['local_fossil_trajectory'].sum()
+                  >= got['global_fossil_trajectory'].sum())
+            # the rescaling is applied to the streamed counts as well: a total
+            # outside [target / range, target * range] must be brought into it
+            raw_total = raw['n_occurrences']
+            res_total = got['n_occurrences']
+            lo, hi = target / target_range, target * target_range
+            check("%s: the rescaling brought the total into range" % label,
+                  (lo <= raw_total <= hi and res_total == raw_total)
+                  or lo <= res_total <= hi,
+                  "raw total=%d -> rescaled total=%d" % (raw_total, res_total))
+            continue
+
         check("%s: the fossil data is a sane array" % label,
               got.ndim == 3 and got.dtype == np.int64,
               "shape=%s dtype=%s" % (got.shape, got.dtype))

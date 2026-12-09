@@ -395,13 +395,23 @@ def test_fossil():
     ref = run(False)
     fast = run(True)
     check(ref["geo_table"] is not None, "the simulation produced a geo table")
-    check(np.array_equal(ref["fossil_data"].shape, fast["fossil_data"].shape),
-          "the numba path produces the same output shape")
+    # [MEM 2026-12-09] the numba path streams the fossil counts and returns
+    # reduced products instead of the full (species, area, time) array
+    check(fast["streamed_fossils"] and isinstance(fast["fossil_data"], dict),
+          "the numba path streams the fossil counts")
+    check(fast["global_fossil_trajectory"].shape
+          == ref["global_fossil_trajectory"].shape
+          and fast["local_fossil_trajectory"].shape
+          == ref["local_fossil_trajectory"].shape,
+          "the numba path produces summary products of the same shape")
 
     # the fossil counts must be statistically equivalent
     def tot(mode, n=15):
-        return np.array([np.sum(run(mode, 1000 + k)["fossil_data"])
-                         for k in range(n)], dtype=float)
+        def total(sim):
+            return (sim["n_occurrences"] if sim["streamed_fossils"]
+                    else np.sum(sim["fossil_data"]))
+        return np.array([total(run(mode, 1000 + k)) for k in range(n)],
+                        dtype=float)
 
     tn = tot(False)
     tf = tot(True)

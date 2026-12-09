@@ -283,9 +283,34 @@ def count_localities(sim):
 ###---- end 2D FEATURES ----###
 
 
+# [MEM 2026-12-09] With use_numba=True the fossil counts are never
+# materialised: run_simulation() returns the reduced products in
+# sim['fossil_summary'] instead of a full (species, area, time) array.  The
+# two extractors below read those products directly.  The values are by
+# construction the same reductions that the dense path applies to
+# sim['fossil_data'] (see draw_fossils_fast() in fossil_simulator_numba.py).
+
+
+def is_streamed(sim):
+    """Whether ``sim`` carries reduced fossil products instead of counts."""
+    return bool(sim.get("streamed_fossils", False))
+
+
 # EXTRACT FEATURES
 def extract_features_1D(sim):
     properties = np.zeros((sim["n_bins"], 9))
+    if is_streamed(sim):
+        f = sim["fossil_summary"]
+        properties[:, 0] = f["global_fossil_trajectory"]
+        properties[:, 1] = f["occ_time"]
+        properties[:, 2] = f["singletons_time"]
+        properties[:, 3] = f["endemics_time"]
+        properties[:, 4] = time_bins_duration(sim)
+        properties[:, 5] = f["range_through"]
+        properties[:, 6] = np.sum(sim["n_localities_w_fossils"], axis=0)
+        properties[:, 7] = f["orig_events"]
+        properties[:, 8] = f["ext_events"]
+        return properties
     properties[:, 0] = count_species(sim)
     properties[:, 1] = count_occurrences(sim)
     properties[:, 2] = count_singletons(sim)
@@ -300,9 +325,15 @@ def extract_features_1D(sim):
 
 
 def extract_features_2D(sim):
-    p1 = sampled_species_per_area_time(sim)
-    p2 = n_occs_per_area_time(sim)
-    p3 = count_localities(sim)
+    if is_streamed(sim):
+        f = sim["fossil_summary"]
+        p1 = f["local_fossil_trajectory"]
+        p2 = f["occ_area_time"]
+        p3 = count_localities(sim)
+    else:
+        p1 = sampled_species_per_area_time(sim)
+        p2 = n_occs_per_area_time(sim)
+        p3 = count_localities(sim)
     properties = np.vstack((p1, p2, p3)).T
     # properties.shape = (n_time_bins, n_areas x 2)
     return properties

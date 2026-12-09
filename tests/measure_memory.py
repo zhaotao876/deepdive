@@ -143,6 +143,10 @@ def measure(n_species, n_areas, n_bins, use_numba, target_n_occs):
     dt = time.perf_counter() - t0
 
     fda = sim['fossil_data']
+    # [MEM 2026-12-09] the numba path streams the counts and returns reduced
+    # products instead of the full array
+    fossil_total = (sim['n_occurrences'] if sim['streamed_fossils']
+                    else int(np.sum(fda)))
     sat = n_species * n_areas * n_bins
     return {
         'n_species': n_species,
@@ -155,7 +159,7 @@ def measure(n_species, n_areas, n_bins, use_numba, target_n_occs):
         'delta_mb': w.peak - base,
         's_at_f64_mb': sat * 8 / 1024 / 1024,
         's_at_i64_mb': sat * 8 / 1024 / 1024,
-        'fossil_total': int(np.sum(fda)),
+        'fossil_total': fossil_total,
         'seconds': dt,
     }
 

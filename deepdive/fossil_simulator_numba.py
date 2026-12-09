@@ -70,10 +70,14 @@ the outcome space -- an apparent (but artificial) difference in the summary
 statistics.  This is a selection effect of the retry loop, not a
 behavioural difference.
 """
+from collections.abc import Iterable
+
 import numpy as np
 
 from .prng import xoshiro_next, make_state
-from .fossil_simulator import _rescale_fossil_counts_inplace
+from .fossil_simulator import (_rescale_fossil_counts_inplace,
+                               DEFAULT_CHUNK_SIZE, SMALL_NUMBER)
+from .feature_extraction import get_orig_ext_events
 
 try:
     from numba import njit
@@ -88,8 +92,6 @@ except ImportError:  # pragma: no cover
             return args[0]
         return deco
 
-# must match fossil_simulator.SMALL_NUMBER
-SMALL_NUMBER = 1e-10
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +174,7 @@ def simulate_geo_ranges_fast(self, pr_at_origination, distance_matrix,
 
 @njit(cache=True, nogil=True, fastmath=False)
 def _draw_fossils_kernel(geo, spa, rate, ccm, srm, n_local, mul,
-                         log_acc, out, state):
+                         log_acc, out, state, sp_lo, accumulate_log):
     """The fused kernel: compute the sampling probability, accumulate the
     "no fossil" probability, and draw the fossil counts -- all in one pass.
 
@@ -190,8 +192,11 @@ def _draw_fossils_kernel(geo, spa, rate, ccm, srm, n_local, mul,
            every locality samples every species, so no mask is needed)
     log_acc : float64[:, :]
            (n_areas, n_bins) accumulates sum_s log(1 - p); modified in place
-    out : int64[:, :, :]  (n_species, n_areas, n_bins) the fossil counts
+    out : int64[:, :, :]  (n_chunk, n_areas, n_bins) the fossil counts of
+           species ``sp_lo:sp_lo + n_chunk``
     state : uint64[4]     xoshiro256** state, advanced in place
+    sp_lo : int           first species index covered by ``out``
+    accumulate_log : bool whether to accumulate log(1 - p) into ``log_acc``
 
     Notes
     -----
@@ -207,7 +212,7 @@ def _draw_fossils_kernel(geo, spa, rate, ccm, srm, n_local, mul,
     species order, which reproduces the summation order of
     ``einsum('sat->at')`` exactly.
     """
-    n_species, n_areas = geo.shape[0], geo.shape[1]
+    n_areas = geo.shape[1]
     n_bins = spa.shape[1]
     have_ccm = ccm.shape[0] > 0
     have_srm = srm.shape[0] > 0
@@ -215,7 +220,8 @@ def _draw_fossils_kernel(geo, spa, rate, ccm, srm, n_local, mul,
     a_, b_, c_, d_ = state[0], state[1], state[2], state[3]
     scratch = np.empty((n_areas, n_bins), dtype=np.float64)
 
-    for s in range(n_species):
+    for s_out in range(out.shape[0]):
+        s = sp_lo + s_out
         q = 1.0 - np.exp(-rate[s])
 
         # ---- the sampling probability of every (area, time bin) cell ------
@@ -229,28 +235,29 @@ def _draw_fossils_kernel(geo, spa, rate, ccm, srm, n_local, mul,
                 if have_srm:
                     p = p * srm[x, t]
                 scratch[x, t] = p
-                # accumulate log(1 - p) over the species axis
-                pnf = 1.0 - p
-                if pnf == 0.0:
-                    pnf = pnf + SMALL_NUMBER
-                log_acc[x, t] = log_acc[x, t] + np.log(pnf)
+                if accumulate_log:
+                    # accumulate log(1 - p) over the species axis
+                    pnf = 1.0 - p
+                    if pnf == 0.0:
+                        pnf = pnf + SMALL_NUMBER
+                    log_acc[x, t] = log_acc[x, t] + np.log(pnf)
 
         # ---- draw the mask and the fossil counts --------------------------
         for x in range(n_areas):
             for t in range(n_bins):
                 n = n_local[x, t]
                 if n <= 0:
-                    out[s, x, t] = 0
+                    out[s_out, x, t] = 0
                     continue
                 if mul < 1.0:
                     # the mask is a Bernoulli(mul) draw; when mul == 1 it is
                     # deterministically 1 and no uniform is needed
                     if mul <= 0.0:
-                        out[s, x, t] = 0
+                        out[s_out, x, t] = 0
                         continue
                     u, a_, b_, c_, d_ = xoshiro_next(a_, b_, c_, d_)
                     if u >= mul:
-                        out[s, x, t] = 0
+                        out[s_out, x, t] = 0
                         continue
                 # Binomial(n, p) == the sum of n Bernoulli(p) trials
                 p = scratch[x, t]
@@ -260,7 +267,7 @@ def _draw_fossils_kernel(geo, spa, rate, ccm, srm, n_local, mul,
                     u, a_, b_, c_, d_ = xoshiro_next(a_, b_, c_, d_)
                     if u < p:
                         cnt += 1
-                out[s, x, t] = cnt
+                out[s_out, x, t] = cnt
 
     state[0] = a_
     state[1] = b_
@@ -287,11 +294,43 @@ def _binomial_array_kernel(n_arr, p_arr, out, state):
     state[3] = d_
 
 
+def _select_singletons(self, foss_per_species):
+    """Reproduce ``add_singletons``' species selection.
+
+    Consumes exactly the same random numbers, in the same order, as the
+    original method up to (and including) the ``choice`` call.  The row
+    rewriting itself is deferred to the replay pass.
+    """
+    if isinstance(self.singletons_frequency, Iterable):
+        f_sngl = self._rs.uniform(self.singletons_frequency[0],
+                                 self.singletons_frequency[1])
+    else:
+        f_sngl = self.singletons_frequency
+
+    p_sngl = 1 / (foss_per_species + SMALL_NUMBER)
+    n_sngl = int(
+        len(foss_per_species[foss_per_species > 0]) * f_sngl -
+        len(foss_per_species[foss_per_species == 1]))
+    p_sngl = p_sngl[foss_per_species > 1]
+    if n_sngl <= 0 or p_sngl.size == 0 or np.sum(p_sngl) == 0:
+        return np.empty(0, dtype=np.int64)
+    p_sngl = p_sngl / np.sum(p_sngl)
+    return self._rs.choice(np.where(foss_per_species > 1)[0],
+                           n_sngl, p=p_sngl, replace=False)
+
+
 def draw_fossils_fast(self, species_specific_rate, geo_table,
                       species_presence_absence_data, number_of_localities):
     """Numba replacement for ``fossil_simulator.draw_fossils()``.
 
-    See the module docstring for what is fused and what stays the same.
+    [MEM 2026-12-09] Unlike the pure-numpy version this no longer
+    materialises the full (species x area x time bin) fossil count array.
+    It works in species chunks and returns only the reduced products that
+    the rest of the pipeline consumes.  Because this path already uses its
+    own xoshiro256** stream, the random-number order may differ from the
+    numpy path; the draws are statistically equivalent.
+
+    Returns a dict with the summary products (see the keys at the end).
     """
     n_species = geo_table.shape[0]
     n_areas = geo_table.shape[1]
@@ -319,23 +358,31 @@ def draw_fossils_fast(self, species_specific_rate, geo_table,
         state = make_state(self._fast_seed)
         self._fast_rng_state = state
 
-    # ---- the fused pass ---------------------------------------------------
-    log_acc = np.zeros((n_areas, n_bins), dtype=np.float64)
-    fossils_per_area = np.empty((n_species, n_areas, n_bins), dtype=np.int64)
+    rate_c = np.ascontiguousarray(species_specific_rate, dtype=np.float64)
+    ccm_c = (np.ascontiguousarray(ccm, dtype=np.float64) if ccm is not None
+             else np.empty((0, 0, 0), dtype=np.float64))
+    srm_c = (np.ascontiguousarray(srm, dtype=np.float64) if srm is not None
+             else np.empty((0, 0), dtype=np.float64))
+    n_local_c = np.ascontiguousarray(number_of_localities, dtype=np.int64)
 
-    _draw_fossils_kernel(
-        geo_table,
-        species_presence_absence_data,
-        np.ascontiguousarray(species_specific_rate, dtype=np.float64),
-        (np.ascontiguousarray(ccm, dtype=np.float64) if ccm is not None
-         else np.empty((0, 0, 0), dtype=np.float64)),
-        (np.ascontiguousarray(srm, dtype=np.float64) if srm is not None
-         else np.empty((0, 0), dtype=np.float64)),
-        np.ascontiguousarray(number_of_localities, dtype=np.int64),
-        mul,
-        log_acc,
-        fossils_per_area,
-        state)
+    chunk = min(DEFAULT_CHUNK_SIZE, n_species)
+    bounds = [(lo, min(lo + chunk, n_species))
+              for lo in range(0, n_species, chunk)]
+
+    # ---- pass 1: draw the counts chunk by chunk, keep only per-species sums
+    # The RNG state at the start of the count pass is saved so that pass 2 can
+    # replay exactly the same draws.
+    replay_state = state.copy()
+    log_acc = np.zeros((n_areas, n_bins), dtype=np.float64)
+    sp_total = np.empty(n_species, dtype=np.int64)
+    buf = np.empty((chunk, n_areas, n_bins), dtype=np.int64)
+
+    for lo, hi in bounds:
+        out = buf[:hi - lo]
+        _draw_fossils_kernel(geo_table, species_presence_absence_data, rate_c,
+                             ccm_c, srm_c, n_local_c, mul, log_acc, out, state,
+                             lo, True)
+        sp_total[lo:hi] = out.sum(axis=(1, 2), dtype=np.int64)
 
     # ---- the expected number of localities with fossils --------------------
     p_no_fossil = np.exp(log_acc)
@@ -343,36 +390,150 @@ def draw_fossils_fast(self, species_specific_rate, geo_table,
     # guard against a rounding artefact of exp() pushing the probability
     # marginally outside [0, 1]
     np.clip(p_with_fossil, 0.0, 1.0, out=p_with_fossil)
-    n_local_flat = np.ascontiguousarray(number_of_localities, dtype=np.int64).ravel()
+    n_local_flat = n_local_c.ravel()
     p_flat = np.ascontiguousarray(p_with_fossil, dtype=np.float64).ravel()
     expected_flat = np.empty(n_local_flat.shape[0], dtype=np.int64)
     _binomial_array_kernel(n_local_flat, p_flat, expected_flat, state)
     expected_n_localities_with_fossils = expected_flat.reshape(
         (n_areas, n_bins))
+    del p_no_fossil, p_with_fossil, p_flat, expected_flat
 
-    # ---- the same post-processing as the original --------------------------
+    # ---- global decisions that need the whole array -----------------------
+    # (a) the species turned into singletons by add_singletons()
+    selected = np.empty(0, dtype=np.int64)
     if self.singletons_frequency is not None:
-        fossils_per_area = self.add_singletons(fossils_per_area)
+        selected = _select_singletons(self, sp_total)
+    is_selected = np.zeros(n_species, dtype=bool)
+    is_selected[selected] = True
+    total_raw = int(np.sum(sp_total))
 
-    if self.target_n_occs is not None:
-        n_fossils = np.max([1, np.sum(fossils_per_area)])
+    def target_scale(n_fossils):
+        """The target_n_occs rescaling factor (n_fossils = no rescaling)."""
+        if self.target_n_occs is None:
+            return n_fossils
         if n_fossils > self.target_n_occs * self.target_n_occs_range:
-            m = self.target_n_occs * self.target_n_occs_range
-        elif n_fossils < self.target_n_occs / self.target_n_occs_range:
-            m = self.target_n_occs / self.target_n_occs_range
-        else:
-            m = n_fossils
+            return self.target_n_occs * self.target_n_occs_range
+        if n_fossils < self.target_n_occs / self.target_n_occs_range:
+            return self.target_n_occs / self.target_n_occs_range
+        return n_fossils
 
-        # [MEM 2026-12-08] In-place, chunked rescaling -- see the comment on
-        # _rescale_fossil_counts_inplace() in fossil_simulator.py.  The result
-        # is bit-for-bit identical to the original
-        #     np.round(fossils_per_area / n_fossils * m).astype(int)
-        # but the transient float64 copy of the whole array is avoided.
-        fossils_per_area = _rescale_fossil_counts_inplace(
-            fossils_per_area, n_fossils, m)
-        max_n_loc = np.einsum('sat -> at', fossils_per_area)
+    def one_pass(rng_state, n_fossils, m, rewrites=None, record=False):
+        """Replay the counts, post-process them and accumulate the products.
+
+        ``rewrites`` maps a species index to the flat positions that
+        ``add_singletons()`` turns into 1.  When ``record`` is set the
+        positions are computed (and consumed from ``self._rs``) instead.
+        """
+        # work on a copy: the caller reuses the same snapshot for every pass
+        rng_state = rng_state.copy()
+        acc = {
+            'global_fossil_trajectory': np.zeros(n_bins, dtype=np.int64),
+            'local_fossil_trajectory': np.zeros((n_areas, n_bins), dtype=np.float64),
+            'occ_time': np.zeros(n_bins, dtype=np.int64),
+            'occ_area_time': np.zeros((n_areas, n_bins), dtype=np.int64),
+            'singletons_time': np.zeros(n_bins, dtype=np.int64),
+            'endemics_time': np.zeros(n_bins, dtype=np.float64),
+            'range_through': np.zeros(n_bins, dtype=np.int64),
+            'orig_events': np.zeros(n_bins, dtype=np.int64),
+            'ext_events': np.zeros(n_bins, dtype=np.int64),
+            'max_n_loc': np.zeros((n_areas, n_bins), dtype=np.int64),
+        }
+        n_occ_total = 0
+        n_sampled = 0
+        for lo, hi in bounds:
+            out = buf[:hi - lo]
+            _draw_fossils_kernel(geo_table, species_presence_absence_data,
+                                 rate_c, ccm_c, srm_c, n_local_c, mul,
+                                 log_acc, out, rng_state, lo, False)
+
+            if rewrites is not None:
+                for s in np.flatnonzero(is_selected[lo:hi]):
+                    row = out[s]
+                    if record:
+                        row_f = row + self._rs.uniform(0, 1, row.shape)
+                        pos = np.flatnonzero(row_f.ravel() == row_f.max())
+                        rewrites[int(s + lo)] = pos.astype(np.int64)
+                    else:
+                        pos = rewrites[int(s + lo)]
+                    row[...] = 0
+                    row.ravel()[pos] = 1
+
+            # rescale in place with the same arithmetic as the original
+            if m is not None:
+                _rescale_fossil_counts_inplace(out, n_fossils, m)
+
+            present = out > 0
+            any_time = present.any(axis=1)
+            sp_occs = out.sum(axis=(1, 2), dtype=np.int64)
+
+            acc['occ_time'] += out.sum(axis=(0, 1), dtype=np.int64)
+            acc['occ_area_time'] += out.sum(axis=0, dtype=np.int64)
+            acc['local_fossil_trajectory'] += present.sum(axis=0)
+            acc['global_fossil_trajectory'] += any_time.sum(axis=0, dtype=np.int64)
+            if self.target_n_occs is not None:
+                np.maximum(acc['max_n_loc'], out.max(axis=0), out=acc['max_n_loc'])
+
+            n_occ_total += int(np.sum(sp_occs))
+            n_sampled += int(np.count_nonzero(sp_occs))
+
+            # singleton rows: exactly one occurrence in the whole array
+            sing = sp_occs == 1
+            if np.any(sing):
+                acc['singletons_time'] += out[sing].sum(axis=(0, 1))
+
+            # endemic species: present in exactly one area.  As in
+            # count_endemics(), only the presence per time bin is summed.
+            endem = present.any(axis=2).sum(axis=1) == 1
+            if np.any(endem):
+                z = np.zeros(out[endem].shape)
+                z[out[endem] > 0] = 1
+                acc['endemics_time'] += np.einsum('sat -> t', z)
+
+            # range through lineages, originations and extinctions: exactly
+            # get_range_through_lineages() + get_orig_ext_events()
+            has_occ = any_time.any(axis=1)
+            if np.any(has_occ):
+                sub = any_time[has_occ]
+                cols = np.arange(n_bins)
+                first = np.argmax(sub, axis=1)
+                last = n_bins - 1 - np.argmax(sub[:, ::-1], axis=1)
+                d_traj = ((cols[None, :] >= first[:, None]) &
+                          (cols[None, :] <= last[:, None])).astype(np.float64)
+                acc['range_through'] += d_traj.sum(axis=0).astype(np.int64)
+                o, e = get_orig_ext_events(d_traj)
+                acc['orig_events'] += o
+                acc['ext_events'] += e
+
+        return acc, n_occ_total, n_sampled
+
+    # ---- pass 2 (and, only if the rescaling is not the identity, pass 3) --
+    if selected.size == 0:
+        n_final = total_raw
+        m = target_scale(n_final)
+        acc, n_occ_total, n_sampled = one_pass(
+            replay_state, n_final, m if m != n_final else None)
+    else:
+        rewrites = {}
+        acc, n_occ_total, n_sampled = one_pass(
+            replay_state, total_raw, None, rewrites=rewrites, record=True)
+        n_ones = sum(pos.size for pos in rewrites.values())
+        n_final = total_raw - int(np.sum(sp_total[selected])) + n_ones
+        m = target_scale(n_final)
+        if m != n_final:
+            # the rescaling changes the counts, so the products must be
+            # accumulated again on the rescaled array
+            acc, n_occ_total, n_sampled = one_pass(
+                replay_state, n_final, m, rewrites=rewrites)
+
+    max_n_loc = acc.pop('max_n_loc')
+    if self.target_n_occs is not None:
         expected_n_localities_with_fossils[
             expected_n_localities_with_fossils > max_n_loc] = max_n_loc[
             expected_n_localities_with_fossils > max_n_loc] + 0
 
-    return fossils_per_area, expected_n_localities_with_fossils
+    acc.update({
+        'n_occurrences': n_occ_total,
+        'n_sampled_species': n_sampled,
+        'n_localities_w_fossils': expected_n_localities_with_fossils,
+    })
+    return acc
