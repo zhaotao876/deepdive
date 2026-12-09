@@ -26,7 +26,7 @@ The two hot spots of the simulation are now compiled:
 |---|---|---|
 | `bd_simulator` birth-death inner loop | 1.2 – 25× | only `n_alive` uniforms drawn per time step instead of `n_te` |
 | `fossil_simulator.simulate_geo_ranges()` | ~4× | per-species loop replaced by a compiled kernel |
-| `fossil_simulator.draw_fossils()` | ~1.2× | fused into a single pass; the 3-D probability tensor never exists |
+| `fossil_simulator.draw_fossils()` | ~1.2× | fused into a single pass; the 3-D probability tensor never exists, and the 3-D fossil counts are streamed (see §2) |
 
 The speed-up is largest for the small/medium species ranges, where the per-time-step overhead of drawing `random(TE)` uniforms dominates; it shrinks towards ~1.2× for large simulations, where the actual birth-death work takes over. Measured numbers are in [`tests/bench_final.py`](tests/bench_final.py) and [`tests/verify_numba_fast.py`](tests/verify_numba_fast.py).
 
@@ -44,13 +44,41 @@ One further reduction removes the remaining transient peak:
 
 * **`target_n_occs` rescaling** — the rescaling used to build three full-size arrays at once (the `int64` input, the `float64` result of the division/multiplication, and the `int64` result of the `astype()`), i.e. a transient peak of ~3× the array size. It is now done in place, chunk by chunk, which removes ~1 full-size array from the peak. Measured at 100 000 species / 10 areas / 40 bins: **1154 MB → 941 MB** (numpy) and **1189 MB → 881 MB** (numba), i.e. −18 % and −26 %. Bit-for-bit identical (verified by `tests/verify_memory_optimizations.py`).
 
-After this change the peak RSS of a fossil simulation is **~1.7–1.9× the size of the output array itself**, which is close to the theoretical minimum (the output `fossil_data` array has to exist). Measured with `tests/attribute_memory.py` and `tests/measure_memory.py`.
+After this change the peak RSS of a fossil simulation is **~1.7–1.9× the size of the output array itself** on the pure-numpy path, which is close to the theoretical minimum there (the output `fossil_data` array has to exist). Measured with `tests/attribute_memory.py` and `tests/measure_memory.py`.
+
+#### Streaming the fossil counts (numba path only)
+
+With `use_numba = TRUE` the `(n_species × n_areas × n_time_bins)` fossil counts are **no longer materialised at all**. `draw_fossils_fast()` works in species chunks and runs the pipeline in up to three passes over the same saved RNG state:
+
+1. **draw** the counts chunk by chunk, keeping only the per-species totals `(n_species,)` (and the `(n_areas × n_time_bins)` "no fossil" log-probability);
+2. **decide** the globally-dependent post-processing from those totals: which species `add_singletons()` turns into singletons, and the `target_n_occs` rescaling factor;
+3. **replay** the identical draws, apply the singleton rewrite and the in-place rescaling, and accumulate the reduced products that the rest of the pipeline consumes.
+
+Only a single chunk buffer of shape `(chunk, n_areas, n_time_bins)` ever exists. `run_simulation()` returns the reduced products in `sim['fossil_summary']` (with `sim['streamed_fossils']` set to `True`, and `sim['fossil_data']` holding that dict instead of the array); `extract_features_1D()` / `extract_features_2D()` read them directly.
+
+Measured peak RSS with `tests/measure_memory.py` (10 areas, 40 bins):
+
+| n_species | pure numpy | numba (streamed) | one full-size array |
+|---:|---:|---:|---:|
+| 200 000 | 1 639 MB | **632 MB** | 610 MB |
+| 1 000 000 | 7 231 MB | **1 097 MB** | 3 052 MB |
+
+At one million species the streamed path peaks at **~0.36×** of a single full-size array (the pure-numpy path: ~2.37×), and what remains is the input arrays that are linear in `n_species` (`geo_table`, the presence/time table, the per-species rates), not the counts. This is what makes the million-species regime usable: each worker of the parallel simulator no longer holds several GB per simulation.
+
+The streamed summary was checked against a dense reference built from the *same* kernel draws, singleton selection and rewrite order: every reduced product is identical.
+
+Notes and limitations of the streaming path:
+
+* It relies on the numba path already using its own xoshiro256\*\* stream, so the random-number order may differ from the pure-numpy path (statistically equivalent, as in §1). The `use_numba = FALSE` path is unchanged and remains the bit-for-bit reference.
+* `return_sqs_data = TRUE` is **not supported** with `use_numba = TRUE` (it needs the individual occurrences); use `use_numba = FALSE` for that.
+* `numba` is now **required** when `use_numba = TRUE`: the silent fallback to pure numpy was removed, because it would quietly restore the high-memory path. `ImportError` is raised instead.
+* When area constraints are active, the `(n_species × n_areas × n_time_bins)` carrying-capacity multiplier can still become the largest array; it is not part of this change.
 
 ### 3. Other fixes and optimisations
 
 * `feature_extraction.get_range_through_lineages()` — vectorised (13× faster).
 * `bd_simulator.simulate()` — alive-species index maintained incrementally instead of a full `np.flatnonzero` scan at every time step.
-* The occurrence-level long table (`genus` / `collection_no` / `stg`) is no longer built by default; it is only needed by an external SQS implementation and nothing inside this package consumes it (1.64× faster simulation, bit-for-bit identical numerical outputs).
+* The occurrence-level long table (`genus` / `collection_no` / `stg`) is no longer built by default; it is only needed by an external SQS implementation and nothing inside this package consumes it (1.64× faster simulation, bit-for-bit identical numerical outputs). With `use_numba = TRUE` it is rejected with `NotImplementedError`, since the streamed counts do not exist as an array.
 * `config_runner` — the `Region` column of the empirical input CSV is cast to `str` before `np.unique()`, fixing a pandas dtype-inference `TypeError`.
 * The scaling of `target_n_occs` no longer zeroes out the fossil records.
 
@@ -69,7 +97,7 @@ pip uninstall deepdive            # if the official package is present
 pip install git+https://github.com/zhaotao876/deepdive-fast@main
 ```
 
-`numba` is a regular dependency and is installed automatically. If it is missing anyway (e.g. because it could not be built for your platform), the package still works but falls back to the pure-numpy code path and emits a `RuntimeWarning`.
+`numba` is a regular dependency and is installed automatically. It is **required** for the default `use_numba = TRUE` path: if it is missing anyway (e.g. because it could not be built for your platform), constructing a simulator with `use_numba=True` raises `ImportError` instead of silently falling back. Use `use_numba = FALSE` for the pure-numpy path.
 
 Sanity check that you are running **this** fork and not the official package:
 
@@ -108,7 +136,12 @@ fossil = fossil_simulator(..., use_numba=True)   # the default
 use_numba = TRUE        # the default; set to FALSE for the pure-numpy path
 ```
 
-If `numba` is not installed, the package falls back to the pure-numpy path and emits a `RuntimeWarning`.
+If `numba` is not installed, `use_numba = TRUE` raises `ImportError`; set `use_numba = FALSE` to use the pure-numpy path.
+
+| `use_numba` | fossil counts | memory | `return_sqs_data` |
+|---|---|---|---|
+| `TRUE` (default) | streamed, never materialised | low | not supported |
+| `FALSE` | full `(n_species, n_areas, n_time_bins)` array | high | supported |
 
 ---
 
@@ -146,7 +179,7 @@ The verification scripts live in [`tests/`](tests/):
 | `tests/verify_config_options.py` | the `use_numba` configuration option is parsed correctly |
 | `tests/verify_xoshiro.py` | the statistical quality of the xoshiro256\*\* generator |
 | `tests/verify_fast_stats.py` | a Welch t-test over 16 summary statistics, 40/60/200 replicates |
-| `tests/verify_memory_optimizations.py` | the memory optimisations are **bit-for-bit identical** to the original |
+| `tests/verify_memory_optimizations.py` | the memory optimisations are **bit-for-bit identical** to the original, and the streamed numba summary is internally consistent |
 | `tests/measure_memory.py`, `tests/attribute_memory.py` | the peak RSS of the fossil simulation, and where it goes |
 | `tests/bench_final.py`, `tests/verify_numba_fast.py` | wall-clock benchmarks |
 
