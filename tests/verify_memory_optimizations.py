@@ -207,6 +207,21 @@ def test_fossil_simulator():
                              <= got['occ_time'])
                   and got['local_fossil_trajectory'].sum()
                   >= got['global_fossil_trajectory'].sum())
+            # [FIX 2026-12-10] n_localities_w_fossils is truncated by the SUM
+            #   over species of the fossil counts, not by their maximum. Using
+            #   the maximum capped it at ~1 per area and bin, which silently
+            #   distorted this feature (and the n_locs_area_* features) in the
+            #   simulation outputs.
+            n_loc_raw = raw['n_localities_w_fossils']
+            n_loc = got['n_localities_w_fossils']
+            check("%s: n_localities_w_fossils is not capped per species" % label,
+                  n_loc.sum() >= 0.5 * n_loc_raw.sum(),
+                  "raw sum=%.1f -> numba sum=%.1f" % (n_loc_raw.sum(), n_loc.sum()))
+            check("%s: n_localities_w_fossils is bounded by the fossil counts"
+                  % label,
+                  np.all(n_loc <= np.add(got['occ_area_time'], 1e-9)),
+                  "max n_loc=%.1f  max occ_area_time=%d"
+                  % (n_loc.max(), got['occ_area_time'].max()))
             # the rescaling is applied to the streamed counts as well: a total
             # outside [target / range, target * range] must be brought into it
             raw_total = raw['n_occurrences']

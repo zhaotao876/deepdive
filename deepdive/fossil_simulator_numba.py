@@ -436,7 +436,11 @@ def draw_fossils_fast(self, species_specific_rate, geo_table,
             'range_through': np.zeros(n_bins, dtype=np.int64),
             'orig_events': np.zeros(n_bins, dtype=np.int64),
             'ext_events': np.zeros(n_bins, dtype=np.int64),
-            'max_n_loc': np.zeros((n_areas, n_bins), dtype=np.int64),
+            # [FIX 2026-12-10] the upper bound of the expected number of
+            # localities with fossils is the number of localities that could
+            # hold each fossil, i.e. the SUM over species -- see
+            # np.einsum('sat -> at', fossils_per_area) in run_simulation().
+            'sum_n_loc': np.zeros((n_areas, n_bins), dtype=np.int64),
         }
         n_occ_total = 0
         n_sampled = 0
@@ -471,7 +475,7 @@ def draw_fossils_fast(self, species_specific_rate, geo_table,
             acc['local_fossil_trajectory'] += present.sum(axis=0)
             acc['global_fossil_trajectory'] += any_time.sum(axis=0, dtype=np.int64)
             if self.target_n_occs is not None:
-                np.maximum(acc['max_n_loc'], out.max(axis=0), out=acc['max_n_loc'])
+                acc['sum_n_loc'] += out.sum(axis=0, dtype=np.int64)
 
             n_occ_total += int(np.sum(sp_occs))
             n_sampled += int(np.count_nonzero(sp_occs))
@@ -525,11 +529,11 @@ def draw_fossils_fast(self, species_specific_rate, geo_table,
             acc, n_occ_total, n_sampled = one_pass(
                 replay_state, n_final, m, rewrites=rewrites)
 
-    max_n_loc = acc.pop('max_n_loc')
+    sum_n_loc = acc.pop('sum_n_loc')
     if self.target_n_occs is not None:
         expected_n_localities_with_fossils[
-            expected_n_localities_with_fossils > max_n_loc] = max_n_loc[
-            expected_n_localities_with_fossils > max_n_loc] + 0
+            expected_n_localities_with_fossils > sum_n_loc] = sum_n_loc[
+            expected_n_localities_with_fossils > sum_n_loc] + 0
 
     acc.update({
         'n_occurrences': n_occ_total,
